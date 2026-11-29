@@ -418,8 +418,11 @@ function tmd_inventory_api_refresh() {
 }
 
 function tmd_inventory_api_schedule_refresh() {
-    // Cloud Scheduler owns the backup cadence once the signed receiver is enabled.
-    if (tmd_inventory_event_refresh_enabled()) {
+    // Keep the hourly fallback during technical acceptance. Handoff is a
+    // separate explicit operation after a real Cloud Scheduler receipt.
+    if (tmd_inventory_event_refresh_enabled() &&
+        defined('TMD_INVENTORY_SCHEDULER_HANDOFF_ENABLED') &&
+        TMD_INVENTORY_SCHEDULER_HANDOFF_ENABLED === true) {
         if (wp_next_scheduled(TMD_INVENTORY_API_REFRESH_HOOK)) {
             wp_clear_scheduled_hook(TMD_INVENTORY_API_REFRESH_HOOK);
         }
