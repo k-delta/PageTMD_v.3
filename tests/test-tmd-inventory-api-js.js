@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const {
   cardMatches,
+  activePromotion,
   clearPreservedFilters,
   pageItems,
   parsePayload,
@@ -83,3 +84,13 @@ assert.equal(parsePayload('{"items":{}}'), null);
 assert.deepEqual(parsePayload(JSON.stringify({ items: [{ id: 'safe' }] })), [{ id: 'safe' }]);
 
 process.stdout.write('OK: filtros, paginación y fallback de payload JS.\n');
+
+const now = 1700000000000;
+const offer = { ...items[0], promocion: { porcentaje: 20, validUntil: now / 1000 + 60 } };
+assert.equal(activePromotion(offer, now).porcentaje, 20);
+assert.equal(activePromotion(offer, now + 60000), null);
+assert.equal(activePromotion({ promocion: { porcentaje: 20.5, validUntil: now / 1000 + 60 } }, now), null);
+assert.equal(cardMatches(offer, { ...noFilters, promotion: '1' }, now), true);
+assert.equal(cardMatches(offer, { ...noFilters, promotion: '1', brand: 'other' }, now), false);
+assert.equal(cardMatches(offer, { ...noFilters, promotion: '1' }, now + 60000), false);
+assert.equal(cardMatches(items[0], { ...noFilters, promotion: '1' }, now), false);

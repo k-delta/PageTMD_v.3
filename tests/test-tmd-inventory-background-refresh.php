@@ -19,6 +19,52 @@ class WP_Error {}
 class TmdInventoryTestWpdb {
     public $options = 'wp_options';
 
+    public $last_error = '';
+    public $before_snapshot_commit = null;
+
+    public function prepare($sql, ...$args) { return [$sql, $args]; }
+
+    public function get_var($prepared) {
+        global $tmd_test_options;
+        $key = $prepared[1][0];
+        return array_key_exists($key, $tmd_test_options) ? maybe_serialize($tmd_test_options[$key]) : null;
+    }
+
+    public function query($prepared) {
+        global $tmd_test_options;
+        [$sql, $args] = $prepared;
+        if (str_contains($sql, 'GREATEST(CAST')) {
+            [$key, $value] = $args;
+            $tmd_test_options[$key] = max((int) ($tmd_test_options[$key] ?? 0), (int) $value);
+            return 1;
+        }
+        if ($this->before_snapshot_commit !== null) {
+            $callback = $this->before_snapshot_commit;
+            $this->before_snapshot_commit = null;
+            $callback();
+        }
+        if (str_starts_with(trim($sql), 'UPDATE')) {
+            [$lock_key, $value, $key, $lock_value, $prior] = $args;
+            if (! isset($tmd_test_options[$lock_key], $tmd_test_options[$key])
+                || maybe_serialize($tmd_test_options[$lock_key]) !== $lock_value
+                || maybe_serialize($tmd_test_options[$key]) !== $prior) {
+                return 0;
+            }
+            $tmd_test_options[$key] = maybe_unserialize($value);
+            return 1;
+        }
+        if (str_starts_with(trim($sql), 'INSERT IGNORE')) {
+            [$key, $value, $lock_key, $lock_value] = $args;
+            if (array_key_exists($key, $tmd_test_options) || ! isset($tmd_test_options[$lock_key])
+                || maybe_serialize($tmd_test_options[$lock_key]) !== $lock_value) {
+                return 0;
+            }
+            $tmd_test_options[$key] = maybe_unserialize($value);
+            return 1;
+        }
+        throw new RuntimeException('Unexpected test SQL');
+    }
+
     public function delete($table, $where, $formats = []) {
         global $tmd_test_options;
 
@@ -167,6 +213,8 @@ function maybe_serialize($value) {
     return is_array($value) || is_object($value) ? serialize($value) : $value;
 }
 
+function maybe_unserialize($value) { return is_string($value) && str_starts_with($value, "a:") ? unserialize($value) : $value; }
+
 function wp_cache_delete() {
     return true;
 }
@@ -237,6 +285,10 @@ function add_query_arg($key, $value = null, $url = null) {
 
 require_once dirname(__DIR__) . '/wp-content/themes/blocksy-child/inc/tmd-inventory-api.php';
 
+if (defined('TMD_INVENTORY_TEST_HELPERS_ONLY') && TMD_INVENTORY_TEST_HELPERS_ONLY) {
+    return;
+}
+
 tmd_inventory_test_assert(function_exists('tmd_inventory_api_refresh'), 'Debe existir la tarea de refresco remoto.');
 tmd_inventory_test_assert(function_exists('tmd_inventory_api_schedule_refresh'), 'Debe existir la programación del refresco.');
 
@@ -287,7 +339,6 @@ tmd_inventory_test_assert(! isset($tmd_test_options[TMD_INVENTORY_API_LOCK_KEY])
 foreach ([
     ['response' => ['code' => 503], 'body' => ''],
     ['response' => ['code' => 200], 'body' => '{invalid'],
-    ['response' => ['code' => 200], 'body' => json_encode(['ok' => true, 'items' => []])],
     new WP_Error(),
 ] as $failure) {
     tmd_inventory_test_reset();
@@ -376,7 +427,7 @@ tmd_inventory_test_assert(
         && ! str_contains($equipment_filters, '2 ton ('),
     'Capacidad debe mostrar toneladas disponibles sin conteos.'
 );
-tmd_inventory_test_assert(4 === substr_count($equipment_filters, '<select name="'), 'Equipos debe conservar exactamente sus cuatro selectores visibles.');
+tmd_inventory_test_assert(5 === substr_count($equipment_filters, '<select name="'), 'Equipos debe conservar exactamente sus cinco selectores visibles.');
 
 $capacity_items = [];
 foreach ([2, 2.0, 1.5, 10, 0, 'inválida', null] as $index => $capacity) {
@@ -418,10 +469,10 @@ tmd_inventory_test_assert(
         && ! str_contains($energy_filters, '<span>Marca</span>'),
     'Energía debe mostrar Voltaje, Capacidad y Condición sin el filtro Marca.'
 );
-tmd_inventory_test_assert(3 === substr_count($energy_filters, '<select name="'), 'Energía debe renderizar exactamente sus tres selectores aprobados.');
+tmd_inventory_test_assert(4 === substr_count($energy_filters, '<select name="'), 'Energía debe renderizar exactamente sus cuatro selectores aprobados.');
 preg_match_all('/<select name="([^"]+)"/', $energy_filters, $energy_filter_names);
 tmd_inventory_test_assert(
-    ['api_voltaje', 'api_capacidad', 'api_condicion'] === ($energy_filter_names[1] ?? []),
+    ['api_voltaje', 'api_capacidad', 'api_condicion', 'api_promocion'] === ($energy_filter_names[1] ?? []),
     'Energía debe conservar el orden Voltaje, Capacidad y Condición.'
 );
 tmd_inventory_test_assert(
@@ -622,3 +673,99 @@ $battery_detail_without_payload = tmd_inventory_api_grid('bateria', 12);
 tmd_inventory_test_assert(! str_contains($battery_detail_without_payload, 'data-tmd-api-items'), 'Una ficha de batería no debe incluir el payload del catálogo.');
 
 fwrite(STDOUT, "OK: cache, cron, fallos, lock, catalogos y payload inicial.\n");
+
+// Promotions must fail closed, including a fallback and an authoritative empty result.
+tmd_inventory_test_reset();
+$now = time();
+$offer = tmd_inventory_test_item('promoted');
+$offer['promocion'] = ['porcentaje' => 20, 'fechaFin' => gmdate('Y-m-d\TH:i:s\Z', $now + 600)];
+$promo_payload = ['items' => [$offer, tmd_inventory_test_item('ordinary')], 'generatedAt' => gmdate('Y-m-d\TH:i:s\Z', $now - 60), 'fetchedAt' => $now, 'source' => 'live'];
+$tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY] = $promo_payload;
+$cards = tmd_inventory_api_items_by_type('montacargas');
+tmd_inventory_test_assert(20 === $cards[0]['promocion']['porcentaje'], 'Fresh fallback retains a valid promotion.');
+tmd_inventory_test_assert($now + 600 === $cards[0]['promocion']['validUntil'], 'Expiry is an exclusive bound.');
+$_GET['api_promocion'] = '1';
+tmd_inventory_test_assert(1 === count(tmd_inventory_api_filter_items($cards, 'montacargas')), 'Promotion filter composes with ordinary filters.');
+tmd_inventory_test_assert(str_contains(tmd_inventory_api_grid('montacargas', 12), '20% OFF'), 'SSR promotion badge is visible.');
+tmd_inventory_test_assert(str_contains(tmd_inventory_api_grid('montacargas', 12), 'data-api-promotion-until'), 'SSR carries expiry for client-side suppression.');
+$tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY]['generatedAt'] = gmdate('Y-m-d\TH:i:s\Z', $now - 1800);
+delete_transient(TMD_INVENTORY_API_CACHE_KEY);
+tmd_inventory_test_assert(! isset(tmd_inventory_api_items_by_type('montacargas')[0]['promocion']), 'Stale source suppresses promotions even after fallback reads.');
+$tmd_test_remote_response = ['response' => ['code' => 200], 'body' => json_encode(['ok' => true, 'items' => [], 'generatedAt' => gmdate('Y-m-d\TH:i:s\Z', $now)])];
+tmd_inventory_test_assert(tmd_inventory_api_refresh(), 'An authoritative empty catalog replaces fallback.');
+tmd_inventory_test_assert([] === tmd_inventory_api_payload()['items'], 'No stale items after an empty response.');
+
+$event_time = (string) time();
+$event_secret = str_repeat('x', 32);
+$event = ['kind' => 'change', 'version' => (int) $event_time * 1000, 'eventId' => str_repeat('a',64)];
+$event_body = json_encode($event);
+$signature = hash_hmac('sha256', $event_time . '.' . $event_body, $event_secret);
+tmd_inventory_test_assert(tmd_inventory_verify_refresh_event($event_body, $event_time, $signature, $event_secret, (int) $event_time) === $event, 'Signed event is accepted');
+tmd_inventory_test_assert(tmd_inventory_verify_refresh_event($event_body . ' ', $event_time, $signature, $event_secret, (int) $event_time) === null, 'Altered event is rejected');
+tmd_inventory_test_assert(tmd_inventory_verify_refresh_event($event_body, $event_time, $signature, $event_secret, (int) $event_time + 301) === null, 'Expired signature is rejected');
+$stale_snapshot = ['generatedAt' => gmdate('Y-m-d\TH:i:s.000\Z', (int) $event_time - 1), 'fetchedAt' => (int) $event_time, 'invalidationVersion' => $event['version']];
+tmd_inventory_test_assert(tmd_inventory_api_normalize_promotion(['porcentaje'=>10,'fechaFin'=>null], $stale_snapshot, (int) $event_time) === null, 'Known invalidation suppresses stale offer immediately');
+echo "OK: signed event and watermark guards\n";
+
+// Event-enabled runtime: verify actual snapshot receipts, retry, replay and fencing.
+define('TMD_INVENTORY_EVENT_REFRESH_ENABLED', true);
+tmd_inventory_test_reset();
+$now = time();
+$unit = tmd_inventory_test_item('batería-2');
+$unit['promocion'] = ['porcentaje' => 20, 'fechaFin' => null];
+$source_time = gmdate('Y-m-d\\TH:i:s.500\\Z', $now - 1);
+$event = ['kind'=>'change','version'=>($now - 2)*1000,'eventId'=>str_repeat('b',64)];
+$tmd_test_remote_response = ['response'=>['code'=>200],'body'=>json_encode(['ok'=>true,'count'=>1,'generatedAt'=>$source_time,'items'=>[$unit]])];
+$receipt = tmd_inventory_apply_refresh_event($event);
+tmd_inventory_test_assert(is_array($receipt) && $receipt['eventId'] === $event['eventId'], 'The signed refresh returns a durable source receipt.');
+tmd_inventory_test_assert($receipt['promotionDigest'] === hash('sha256','6261746572c3ad612d32:20:-'), 'Receipt uses the same canonical UTF-8 promotion digest as Inventory.');
+tmd_inventory_test_assert($receipt['validUntil'] === ($now-1+1800)*1000, 'Receipt cannot extend freshness.');
+$remote_calls = $tmd_test_remote_calls;
+$duplicate = tmd_inventory_apply_refresh_event($event);
+tmd_inventory_test_assert($duplicate['sourceVersion'] === $receipt['sourceVersion'] && $tmd_test_remote_calls === $remote_calls, 'Duplicate delivery does not reread or extend the snapshot.');
+$stale_event = ['kind'=>'change','version'=>($now-3)*1000,'eventId'=>str_repeat('c',64)];
+tmd_inventory_test_assert(tmd_inventory_apply_refresh_event($stale_event)['sourceVersion'] === $receipt['sourceVersion'], 'Out-of-order event cannot rewind publication.');
+$withdrawal = ['kind'=>'change','version'=>$now*1000,'eventId'=>str_repeat('d',64)];
+$tmd_test_remote_response = new WP_Error();
+delete_option(TMD_INVENTORY_LAST_ATTEMPT_KEY);
+tmd_inventory_test_assert(tmd_inventory_apply_refresh_event($withdrawal) === null, 'Failure after invalidation never confirms an old snapshot.');
+tmd_inventory_test_assert(! isset(tmd_inventory_api_items_by_type('montacargas')[0]['promocion']), 'Known invalidation hides the old discount despite fallback.');
+$failed_calls = $tmd_test_remote_calls;
+tmd_inventory_test_assert(tmd_inventory_apply_refresh_event($withdrawal) === null && $tmd_test_remote_calls === $failed_calls, 'Cooldown bounds repeated upstream failures.');
+delete_option(TMD_INVENTORY_LAST_ATTEMPT_KEY);
+$tmd_test_remote_response = ['response'=>['code'=>200],'body'=>json_encode(['ok'=>true,'generatedAt'=>gmdate('Y-m-d\\TH:i:s.999\\Z',$now),'items'=>(object)[]])];
+tmd_inventory_test_assert(tmd_inventory_apply_refresh_event($withdrawal) === null, 'An empty object cannot replace a catalog.');
+delete_option(TMD_INVENTORY_LAST_ATTEMPT_KEY);
+$tmd_test_remote_response = ['response'=>['code'=>200],'body'=>json_encode(['ok'=>true,'generatedAt'=>gmdate('Y-m-d\\TH:i:s.999\\Z',$now),'items'=>[]])];
+$empty = tmd_inventory_apply_refresh_event($withdrawal);
+tmd_inventory_test_assert($empty !== null && $empty['promotionDigest'] === hash('sha256',''), 'An authoritative empty list is confirmed.');
+tmd_inventory_test_assert(tmd_inventory_api_payload()['items'] === [], 'No fallback resurrection after empty snapshot.');
+
+// A stale lock owner may not commit even if it passed the preflight earlier.
+tmd_inventory_test_reset();
+$original = tmd_inventory_api_acquire_refresh_lock();
+$replacement = ['token'=>'replacement-lock','created_at'=>time()];
+$wpdb->before_snapshot_commit = function () use ($replacement) {
+    global $tmd_test_options;
+    $tmd_test_options[TMD_INVENTORY_API_LOCK_KEY] = $replacement;
+};
+tmd_inventory_test_assert(! tmd_inventory_commit_event_snapshot($promo_payload, $original, []), 'A process losing its lock immediately before commit cannot write.');
+tmd_inventory_test_assert(! isset($tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY]), 'Fenced writer cannot create a stale snapshot.');
+echo "OK: durable receipts, replay, failed withdrawal, cooldown, empty source and commit fencing\n";
+
+// Cross-runtime digest: two different physical units and an optional expiration.
+// A literal backslash-n is not the canonical LF separator used by Inventory.
+$now = time();
+$event = ['kind'=>'change','version'=>($now-2)*1000,'eventId'=>str_repeat('e',64)];
+$machine = tmd_inventory_test_item('m-1');
+$machine['promocion'] = ['porcentaje'=>10,'fechaFin'=>gmdate('Y-m-d\TH:i:s\Z',$now+600)];
+$battery = tmd_inventory_test_item('batería-2','bateria');
+$battery['promocion'] = ['porcentaje'=>20,'fechaFin'=>null];
+$multi = ['items'=>[$machine,$battery], 'generatedAt'=>gmdate('Y-m-d\TH:i:s\Z',$now-1),
+    'fetchedAt'=>$now, 'source'=>'live'];
+$multi_receipt = tmd_inventory_refresh_receipt($event,$multi,0,$now);
+$expected_digest = hash('sha256', "6261746572c3ad612d32:20:-\n6d2d31:10:" . ($now+600));
+tmd_inventory_test_assert($multi_receipt['promotionDigest'] === $expected_digest, 'Multiple offers must use the canonical LF digest.');
+$multi['items'] = array_reverse($multi['items']);
+tmd_inventory_test_assert(tmd_inventory_refresh_receipt($event,$multi,0,$now)['promotionDigest'] === $expected_digest, 'Digest is independent of upstream order.');
+echo "OK: multi-unit canonical digest\n";

@@ -19,9 +19,16 @@
     return height >= minimum && (maximum <= 0 || height < maximum);
   };
 
-  const cardMatches = (card, filters) => {
+  const activePromotion = (card, now = Date.now()) => {
+    const offer = card?.promocion;
+    return Number.isInteger(offer?.porcentaje) && offer.porcentaje >= 1 && offer.porcentaje <= 99
+      && Number.isSafeInteger(offer.validUntil) && now < offer.validUntil * 1000 ? offer : null;
+  };
+
+  const cardMatches = (card, filters, now = Date.now()) => {
     const values = card?.filters || {};
-    return exactMatch(values.brand, filters.brand)
+    return (filters.promotion !== '1' || Boolean(activePromotion(card, now)))
+      && exactMatch(values.brand, filters.brand)
       && exactMatch(values.category, filters.category)
       && exactMatch(values.subcategory, filters.subcategory)
       && rangeMatch(values.collapsedHeight, filters.collapsedHeight)
@@ -66,6 +73,7 @@
       exactMatch,
       rangeMatch,
       cardMatches,
+      activePromotion,
       clearPreservedFilters,
       restoreFormControls,
       pageItems,
@@ -78,6 +86,22 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    let expiryTimer;
+    const suppressExpiredBadges = () => {
+      clearTimeout(expiryTimer);
+      const now = Date.now();
+      let next = Infinity;
+      document.querySelectorAll('[data-api-promotion-until]').forEach((badge) => {
+        const until = Number(badge.dataset.apiPromotionUntil) * 1000;
+        if (!Number.isFinite(until) || until <= now) badge.remove();
+        else next = Math.min(next, until);
+      });
+      if (Number.isFinite(next)) expiryTimer = setTimeout(suppressExpiredBadges, Math.max(0, next - now));
+    };
+    suppressExpiredBadges();
+    window.addEventListener('pageshow', suppressExpiredBadges);
+    document.addEventListener('visibilitychange', suppressExpiredBadges);
+
     const prepareImage = (image) => {
     const showFallback = () => {
       image.parentElement?.classList.add('is-missing');
@@ -104,6 +128,10 @@
   const statusCount = results.querySelector('[data-tmd-api-status] strong');
   const emptyMessage = results.querySelector('[data-tmd-api-empty]');
   const pagination = results.querySelector('[data-tmd-api-pagination]');
+  const promotions = results.querySelector('[data-api-promotions]');
+  const promotionTrack = results.querySelector('[data-api-promotion-track]');
+  const promotionFilter = form.querySelector('[name="api_promocion"]');
+  let promotionTimer;
   const perPage = Math.max(1, Number.parseInt(results.dataset.apiPerPage || '12', 10));
   const resultLabel = results.dataset.apiLabel || 'equipos';
   const categorySelect = form.querySelector('select[name="api_categoria"]');
@@ -120,6 +148,7 @@
     const data = new FormData(form);
 
     return {
+      promotion: data.get('api_promocion') || '',
       brand: data.get('api_marca') || '',
       category: data.get('api_categoria') || '',
       subcategory: data.get('api_subcategoria') || '',
@@ -207,6 +236,14 @@
       tags.append(tagNode);
     });
     body.append(tags);
+    const offer = activePromotion(card);
+    if (offer) {
+      const badge = document.createElement('span');
+      badge.className = 'tmd-api-promotion';
+      badge.dataset.apiPromotionUntil = String(offer.validUntil);
+      badge.textContent = 'PROMOCIÓN ' + offer.porcentaje + '% OFF';
+      body.append(badge);
+    }
 
     const heading = document.createElement('h3');
     const titleLink = document.createElement('a');
@@ -299,7 +336,18 @@
   };
 
   function render(resetPage = true, preserveGrid = false) {
-    const matchingCards = cards.filter((card) => cardMatches(card, values()));
+    clearTimeout(promotionTimer);
+    const now = Date.now();
+    const offers = cards.filter((card) => activePromotion(card, now));
+    if (promotions && promotionTrack) {
+      promotions.hidden = offers.length === 0;
+      promotionTrack.replaceChildren(...offers.map(createCard));
+    }
+    const deadlines = offers.map((card) => card.promocion.validUntil * 1000);
+    if (deadlines.length) {
+      promotionTimer = setTimeout(() => render(false), Math.max(0, Math.min(...deadlines) - now));
+    }
+    const matchingCards = cards.filter((card) => cardMatches(card, values(), now));
 
     if (resetPage) {
       currentPage = 1;
@@ -351,7 +399,17 @@
     render(true);
   });
 
+  promotions?.querySelector('[data-api-promotions-filter]')?.addEventListener('click', () => {
+    if (promotionFilter) promotionFilter.value = '1';
+    render(true);
+    grid.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  window.addEventListener('pageshow', () => render(false));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) render(false);
+  });
+
   updateSubcategoryOptions();
-  render(true, true);
+  render(true);
   });
 })();

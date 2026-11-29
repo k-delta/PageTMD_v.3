@@ -228,3 +228,20 @@ body.page-id-63 .tmd-api-detail-image img {
   .tmd-api-detail-image { height: 340px; }
   .tmd-api-detail-image img { min-height: 0; max-height: none; }
 }
+
+/* Commercial offers are derived from the same public snapshot as the grid. */
+.tmd-api-promotion {
+  display: inline-flex; align-self: flex-start; width: fit-content;
+  margin: 0.4rem 0; padding: 0.35rem 0.65rem; border-radius: 0.4rem;
+  background: #ffd43b; color: #252525; font-weight: 800;
+}
+.tmd-api-promotions[hidden] { display: none; }
+.tmd-api-promotions { margin-bottom: 1.5rem; }
+.tmd-api-promotion-track {
+  display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x proximity;
+  padding: 0.5rem 0; overscroll-behavior-inline: contain;
+}
+.tmd-api-promotion-track > article {
+  flex: 0 0 min(85%, 300px); min-width: 0; scroll-snap-align: start;
+}
+.tmd-api-promotions > button { margin-top: 0.75rem; cursor: pointer; }

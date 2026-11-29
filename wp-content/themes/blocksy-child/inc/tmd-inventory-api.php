@@ -13,22 +13,239 @@ const TMD_INVENTORY_API_FALLBACK_KEY = 'tmd_inventory_api_last_good_v1';
 const TMD_INVENTORY_API_REFRESH_HOOK = 'tmd_inventory_api_refresh';
 const TMD_INVENTORY_API_LOCK_KEY = 'tmd_inventory_api_refresh_lock_v1';
 const TMD_INVENTORY_API_LOCK_TTL = 300;
+const TMD_INVENTORY_PROMOTION_MAX_AGE = 1800;
+const TMD_INVENTORY_INVALIDATION_KEY = 'tmd_inventory_invalidation_v1';
+const TMD_INVENTORY_SIGNATURE_WINDOW = 300;
+const TMD_INVENTORY_EVENT_LOCK_TTL = 90;
+const TMD_INVENTORY_EVENT_COOLDOWN = 3;
+const TMD_INVENTORY_LAST_ATTEMPT_KEY = 'tmd_inventory_last_attempt_v1';
+
+function tmd_inventory_event_refresh_enabled() {
+    return defined('TMD_INVENTORY_EVENT_REFRESH_ENABLED') && TMD_INVENTORY_EVENT_REFRESH_ENABLED === true;
+}
+
+function tmd_inventory_api_utc_millis($value) {
+    $seconds = tmd_inventory_api_utc_timestamp($value);
+    if ($seconds === null) {
+        return null;
+    }
+    preg_match('/\.(\d{1,3})Z$/D', $value, $match);
+    return $seconds * 1000 + (isset($match[1]) ? (int) str_pad($match[1], 3, '0') : 0);
+}
+
+/** A single durable, monotonic watermark, not an unbounded list of event IDs. */
+function tmd_inventory_invalidation_version() {
+    if (! tmd_inventory_event_refresh_enabled()) {
+        return 0;
+    }
+    global $wpdb;
+    $value = $wpdb->get_var($wpdb->prepare(
+        "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+        TMD_INVENTORY_INVALIDATION_KEY
+    ));
+    return $wpdb->last_error ? null : (int) $value;
+}
+
+function tmd_inventory_advance_invalidation($version) {
+    global $wpdb;
+    return $wpdb->query($wpdb->prepare(
+        "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')
+         ON DUPLICATE KEY UPDATE option_value = GREATEST(CAST(option_value AS UNSIGNED), CAST(VALUES(option_value) AS UNSIGNED))",
+        TMD_INVENTORY_INVALIDATION_KEY, (string) $version
+    )) !== false;
+}
+
+/** Verify bounded signed messages; the only accepted operation is to reread the source. */
+function tmd_inventory_verify_refresh_event($body, $timestamp, $signature, $secret, $now) {
+    if (! is_string($body) || strlen($body) > 1024 || ! is_string($timestamp)
+        || ! preg_match('/^\d{10}$/D', $timestamp)
+        || abs($now - (int) $timestamp) > TMD_INVENTORY_SIGNATURE_WINDOW
+        || ! is_string($secret) || strlen($secret) < 32 || ! is_string($signature)
+        || ! preg_match('/^[a-f0-9]{64}$/D', $signature)
+        || ! hash_equals(hash_hmac('sha256', $timestamp . '.' . $body, $secret), $signature)) {
+        return null;
+    }
+    $event = json_decode($body, true);
+    if (! is_array($event) || count($event) !== 3 || ! in_array($event['kind'] ?? null, ['change', 'reconcile'], true)
+        || ! is_int($event['version'] ?? null) || $event['version'] <= 0
+        || $event['version'] > ($now + TMD_INVENTORY_SIGNATURE_WINDOW) * 1000
+        || ! is_string($event['eventId'] ?? null) || ! preg_match('/^[a-f0-9]{64}$/D', $event['eventId'])) {
+        return null;
+    }
+    return $event;
+}
+
+function tmd_inventory_read_event_snapshot() {
+    global $wpdb;
+    $value = $wpdb->get_var($wpdb->prepare(
+        "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+        TMD_INVENTORY_API_FALLBACK_KEY
+    ));
+    if ($wpdb->last_error || $value === null) {
+        return [];
+    }
+    $snapshot = maybe_unserialize($value);
+    return is_array($snapshot) ? $snapshot : [];
+}
+
+/** Proof of the durable snapshot, not just the HTTP success of a refresh request. */
+function tmd_inventory_refresh_receipt($event, $snapshot, $watermark, $now) {
+    if (! tmd_inventory_api_has_snapshot($snapshot) || ! is_int($watermark)) {
+        return null;
+    }
+    $source = tmd_inventory_api_utc_millis($snapshot['generatedAt'] ?? null);
+    $origin = tmd_inventory_api_utc_timestamp($snapshot['generatedAt'] ?? null);
+    $received = $snapshot['fetchedAt'] ?? null;
+    if ($source === null || $origin === null || $source <= max($event['version'], $watermark)
+        || $origin > $now || ! is_int($received) || $received <= 0 || $received > $now) {
+        return null;
+    }
+    $valid_until = min($origin, $received) + TMD_INVENTORY_PROMOTION_MAX_AGE;
+    if ($now >= $valid_until) {
+        return null;
+    }
+    $snapshot['invalidationVersion'] = $watermark;
+    $lines = [];
+    foreach ($snapshot['items'] as $item) {
+        if (! is_array($item) || ! is_string($item['id'] ?? null) || $item['id'] === ''
+            || ! in_array($item['tipo'] ?? '', ['montacargas', 'bateria'], true)
+            || (int) ($item['estado']['codigo'] ?? 0) !== 1) {
+            continue;
+        }
+        $offer = tmd_inventory_api_normalize_promotion($item['promocion'] ?? null, $snapshot, $now);
+        if ($offer !== null) {
+            $expiry = $item['promocion']['fechaFin'];
+            $lines[] = bin2hex($item['id']) . ':' . $offer['porcentaje'] . ':'
+                . ($expiry === null ? '-' : tmd_inventory_api_utc_timestamp($expiry));
+        }
+    }
+    sort($lines, SORT_STRING);
+    return [
+        'eventId' => $event['eventId'],
+        'sourceVersion' => $source,
+        'checkedAt' => $now * 1000,
+        'validUntil' => $valid_until * 1000,
+        'promotionDigest' => hash('sha256', implode("\n", $lines)),
+    ];
+}
+
+function tmd_inventory_apply_refresh_event($event) {
+    if ($event['kind'] === 'change' && ! tmd_inventory_advance_invalidation($event['version'])) {
+        return null;
+    }
+    $watermark = tmd_inventory_invalidation_version();
+    if ($watermark === null) {
+        return null;
+    }
+    // A duplicate may confirm the same still-fresh durable snapshot. It cannot
+    // renew its source timestamp or its expiry.
+    $receipt = tmd_inventory_refresh_receipt($event, tmd_inventory_read_event_snapshot(), $watermark, time());
+    if ($receipt !== null) {
+        return $receipt;
+    }
+    if (! tmd_inventory_api_refresh()) {
+        return null;
+    }
+    return tmd_inventory_refresh_receipt($event, tmd_inventory_read_event_snapshot(),
+        tmd_inventory_invalidation_version(), time());
+}
+
+add_action('rest_api_init', function () {
+    register_rest_route('tmd/v1', '/catalog-refresh', [
+        'methods' => 'POST',
+        'permission_callback' => function ($request) {
+            if (! tmd_inventory_event_refresh_enabled()) {
+                return new WP_Error('catalog_refresh_disabled', 'No disponible.', ['status' => 503]);
+            }
+            $secret = defined('TMD_INVENTORY_WEBHOOK_SECRET') ? TMD_INVENTORY_WEBHOOK_SECRET : '';
+            $event = tmd_inventory_verify_refresh_event($request->get_body(), $request->get_header('x-tmd-timestamp'),
+                $request->get_header('x-tmd-signature'), $secret, time());
+            return $event !== null ? true : new WP_Error('catalog_refresh_denied', 'No autorizado.', ['status' => 403]);
+        },
+        'callback' => function ($request) {
+            $event = json_decode($request->get_body(), true);
+            $receipt = tmd_inventory_apply_refresh_event($event);
+            $response = new WP_REST_Response(['ok' => $receipt !== null, 'receipt' => $receipt], $receipt !== null ? 200 : 503);
+            $response->header('Cache-Control', 'no-store, private');
+            return $response;
+        },
+    ]);
+});
+
+function tmd_inventory_api_utc_timestamp($value) {
+    if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/D', $value)) {
+        return null;
+    }
+    $timestamp = strtotime($value);
+    return $timestamp !== false && gmdate('Y-m-d\TH:i:s', $timestamp) === substr($value, 0, 19) ? $timestamp : null;
+}
+
+function tmd_inventory_api_normalize_promotion($promotion, $payload, $now) {
+    $watermark = $payload['invalidationVersion'] ?? 0;
+    if (! is_int($watermark) || tmd_inventory_api_utc_millis($payload['generatedAt'] ?? null) <= $watermark) {
+        return null;
+    }
+    if (! is_array($promotion) || ! is_int($promotion['porcentaje'] ?? null)
+        || $promotion['porcentaje'] < 1 || $promotion['porcentaje'] > 99
+        || ! array_key_exists('fechaFin', $promotion)) {
+        return null;
+    }
+    $origin = tmd_inventory_api_utc_timestamp($payload['generatedAt'] ?? null);
+    $received = $payload['fetchedAt'] ?? null;
+    if ($origin === null || ! is_int($received) || $received <= 0 || $origin > $now || $received > $now) {
+        return null;
+    }
+    $limit = min($origin, $received) + TMD_INVENTORY_PROMOTION_MAX_AGE;
+    if ($promotion['fechaFin'] !== null) {
+        $expires = tmd_inventory_api_utc_timestamp($promotion['fechaFin']);
+        if ($expires === null) {
+            return null;
+        }
+        $limit = min($limit, $expires);
+    }
+    return $now < $limit ? ['porcentaje' => $promotion['porcentaje'], 'validUntil' => $limit] : null;
+}
+
+function tmd_inventory_api_has_snapshot($payload) {
+    return is_array($payload) && isset($payload['items']) && is_array($payload['items'])
+        && in_array($payload['source'] ?? '', ['live', 'fallback'], true);
+}
+
+function tmd_inventory_api_active_promotion($item) {
+    $offer = $item['promocion'] ?? null;
+    return is_array($offer) && is_int($offer['porcentaje'] ?? null)
+        && $offer['porcentaje'] >= 1 && $offer['porcentaje'] <= 99
+        && is_int($offer['validUntil'] ?? null) && $offer['validUntil'] > time() ? $offer : null;
+}
+
+function tmd_inventory_api_render_promotion($item) {
+    $offer = tmd_inventory_api_active_promotion($item);
+    if ($offer !== null) {
+        echo '<span class="tmd-api-promotion" data-api-promotion-until="' . esc_attr((string) $offer['validUntil']) . '">PROMOCIÓN ' . esc_html((string) $offer['porcentaje']) . '% OFF</span>';
+    }
+}
 
 function tmd_inventory_api_payload() {
-    $cached = get_transient(TMD_INVENTORY_API_CACHE_KEY);
-    if (is_array($cached) && ! empty($cached['items'])) {
+    $cached = tmd_inventory_event_refresh_enabled() ? false : get_transient(TMD_INVENTORY_API_CACHE_KEY);
+    if (tmd_inventory_api_has_snapshot($cached)) {
         return $cached;
     }
 
-    $fallback = get_option(TMD_INVENTORY_API_FALLBACK_KEY, []);
-    if (is_array($fallback) && ! empty($fallback['items'])) {
+    $fallback = tmd_inventory_event_refresh_enabled() ? tmd_inventory_read_event_snapshot() : get_option(TMD_INVENTORY_API_FALLBACK_KEY, []);
+    if (tmd_inventory_api_has_snapshot($fallback)) {
         $fallback['source'] = 'fallback';
-        set_transient(TMD_INVENTORY_API_CACHE_KEY, $fallback, 2 * MINUTE_IN_SECONDS);
+        if (! tmd_inventory_event_refresh_enabled()) {
+            set_transient(TMD_INVENTORY_API_CACHE_KEY, $fallback, 2 * MINUTE_IN_SECONDS);
+        }
         return $fallback;
     }
 
     tmd_inventory_api_schedule_refresh();
     return ['items' => [], 'generatedAt' => '', 'fetchedAt' => 0, 'source' => 'error'];
+}
+
+function tmd_inventory_refresh_lock_ttl() {
+    return tmd_inventory_event_refresh_enabled() ? TMD_INVENTORY_EVENT_LOCK_TTL : TMD_INVENTORY_API_LOCK_TTL;
 }
 
 function tmd_inventory_api_acquire_refresh_lock() {
@@ -43,7 +260,7 @@ function tmd_inventory_api_acquire_refresh_lock() {
 
     $current_lock = get_option(TMD_INVENTORY_API_LOCK_KEY, []);
     $locked_at = is_array($current_lock) ? (int) ($current_lock['created_at'] ?? 0) : 0;
-    if ($locked_at > 0 && $locked_at > ($now - TMD_INVENTORY_API_LOCK_TTL)) {
+    if ($locked_at > 0 && $locked_at > ($now - tmd_inventory_refresh_lock_ttl())) {
         return false;
     }
 
@@ -78,6 +295,41 @@ function tmd_inventory_api_delete_refresh_lock($lock) {
     return false;
 }
 
+function tmd_inventory_commit_event_snapshot($payload, $lock, $previous) {
+    global $wpdb;
+    $value = maybe_serialize($payload);
+    $lock_value = maybe_serialize($lock);
+    // One statement must verify both the current lock owner and prior snapshot.
+    // A replacement lock holder cannot be overwritten by an expired worker.
+    $result = $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->options} AS snapshot
+         INNER JOIN {$wpdb->options} AS lock_row ON lock_row.option_name = %s
+         SET snapshot.option_value = %s, snapshot.autoload = 'no'
+         WHERE snapshot.option_name = %s
+         AND BINARY lock_row.option_value = BINARY %s
+         AND BINARY snapshot.option_value = BINARY %s",
+        TMD_INVENTORY_API_LOCK_KEY, $value, TMD_INVENTORY_API_FALLBACK_KEY, $lock_value, maybe_serialize($previous)
+    ));
+    if ($result === 0) {
+        // Bootstrap only if no snapshot exists. A concurrent insert is a
+        // failed compare-and-set, never permission to overwrite its contents.
+        $result = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload)
+             SELECT %s, %s, 'no' FROM {$wpdb->options} AS lock_row
+             WHERE lock_row.option_name = %s AND BINARY lock_row.option_value = BINARY %s",
+            TMD_INVENTORY_API_FALLBACK_KEY, $value, TMD_INVENTORY_API_LOCK_KEY, $lock_value
+        ));
+    }
+    if ($result !== 1) {
+        return false;
+    }
+    wp_cache_delete(TMD_INVENTORY_API_FALLBACK_KEY, 'options');
+    wp_cache_delete('notoptions', 'options');
+    wp_cache_delete('alloptions', 'options');
+    delete_transient(TMD_INVENTORY_API_CACHE_KEY);
+    return true;
+}
+
 function tmd_inventory_api_refresh() {
     $lock = tmd_inventory_api_acquire_refresh_lock();
     if (! $lock) {
@@ -85,10 +337,17 @@ function tmd_inventory_api_refresh() {
     }
 
     try {
+        if (tmd_inventory_event_refresh_enabled()) {
+            $last_attempt = get_option(TMD_INVENTORY_LAST_ATTEMPT_KEY, 0);
+            if (is_numeric($last_attempt) && time() - (int) $last_attempt < TMD_INVENTORY_EVENT_COOLDOWN) {
+                return false;
+            }
+            update_option(TMD_INVENTORY_LAST_ATTEMPT_KEY, time(), false);
+        }
         $response = wp_remote_get(TMD_INVENTORY_API_URL, [
             'timeout' => 18,
             'redirection' => 2,
-            'headers' => ['Accept' => 'application/json'],
+            'headers' => ['Accept' => 'application/json', 'Cache-Control' => 'no-cache'],
             'user-agent' => 'TecniMontacargasWordPress/1.0; ' . home_url('/'),
         ]);
 
@@ -96,17 +355,60 @@ function tmd_inventory_api_refresh() {
             return false;
         }
 
-        $body = json_decode(wp_remote_retrieve_body($response), true);
-        if (! is_array($body) || empty($body['ok']) || empty($body['items']) || ! is_array($body['items'])) {
+        $raw_body = wp_remote_retrieve_body($response);
+        $shape = json_decode($raw_body);
+        $body = json_decode($raw_body, true);
+        // An empty JSON object is not an authoritative empty list.
+        $raw_items = is_object($shape) ? ($shape->items ?? null) : null;
+        $legacy_indexed_items = ! tmd_inventory_event_refresh_enabled()
+            && is_object($raw_items) && count(get_object_vars($raw_items)) > 0;
+        if ((! is_array($raw_items) && ! $legacy_indexed_items)
+            || ! is_array($body) || ($body['ok'] ?? null) !== true
+            || ! isset($body['items']) || ! is_array($body['items'])
+            || (array_key_exists('count', $body) && (! is_int($body['count']) || $body['count'] !== count($body['items'])))) {
             return false;
+        }
+        if (tmd_inventory_event_refresh_enabled()) {
+            $ids = [];
+            foreach ($body['items'] as $item) {
+                if (! is_array($item) || ! is_string($item['id'] ?? null) || $item['id'] === ''
+                    || isset($ids[$item['id']])
+                    || ! in_array($item['tipo'] ?? '', ['montacargas', 'bateria'], true)
+                    || (int) ($item['estado']['codigo'] ?? 0) !== 1) {
+                    return false;
+                }
+                $ids[$item['id']] = true;
+            }
         }
 
         $payload = [
             'items' => array_values($body['items']),
-            'generatedAt' => sanitize_text_field((string) ($body['generatedAt'] ?? '')),
+            'generatedAt' => is_string($body['generatedAt'] ?? null) ? sanitize_text_field($body['generatedAt']) : '',
             'fetchedAt' => time(),
             'source' => 'live',
         ];
+        // A delayed response may not overwrite the current lock owner's snapshot.
+        if (get_option(TMD_INVENTORY_API_LOCK_KEY) !== $lock
+            || time() >= $lock['created_at'] + tmd_inventory_refresh_lock_ttl()) {
+            return false;
+        }
+        $previous = tmd_inventory_event_refresh_enabled() ? tmd_inventory_read_event_snapshot() : get_option(TMD_INVENTORY_API_FALLBACK_KEY, []);
+        $origin = tmd_inventory_api_utc_millis($payload['generatedAt']);
+        $previous_origin = tmd_inventory_api_utc_millis($previous['generatedAt'] ?? null);
+        if ($origin !== null && $previous_origin !== null && $origin < $previous_origin) {
+            return false;
+        }
+        if (tmd_inventory_event_refresh_enabled()) {
+            $seconds = tmd_inventory_api_utc_timestamp($payload['generatedAt']);
+            if ($seconds === null || $seconds > time() || time() - $seconds >= TMD_INVENTORY_PROMOTION_MAX_AGE) {
+                return false;
+            }
+            if ($origin === $previous_origin) {
+                return $payload['items'] === ($previous['items'] ?? null);
+            }
+            // Confirm only a durable snapshot written under the still-owned lock.
+            return tmd_inventory_commit_event_snapshot($payload, $lock, $previous);
+        }
         set_transient(TMD_INVENTORY_API_CACHE_KEY, $payload, DAY_IN_SECONDS);
         update_option(TMD_INVENTORY_API_FALLBACK_KEY, $payload, false);
         return true;
@@ -116,6 +418,13 @@ function tmd_inventory_api_refresh() {
 }
 
 function tmd_inventory_api_schedule_refresh() {
+    // Cloud Scheduler owns the backup cadence once the signed receiver is enabled.
+    if (tmd_inventory_event_refresh_enabled()) {
+        if (wp_next_scheduled(TMD_INVENTORY_API_REFRESH_HOOK)) {
+            wp_clear_scheduled_hook(TMD_INVENTORY_API_REFRESH_HOOK);
+        }
+        return;
+    }
     if (! wp_next_scheduled(TMD_INVENTORY_API_REFRESH_HOOK)) {
         wp_schedule_event(time() + MINUTE_IN_SECONDS, 'hourly', TMD_INVENTORY_API_REFRESH_HOOK);
     }
@@ -129,11 +438,22 @@ add_action('switch_theme', function () {
 
 function tmd_inventory_api_items_by_type($type) {
     $payload = tmd_inventory_api_payload();
-    return array_values(array_filter($payload['items'], static function ($item) use ($type) {
+    $watermark = tmd_inventory_invalidation_version();
+    $payload['invalidationVersion'] = $watermark ?? -1;
+    if ($watermark === null) { $payload['invalidationVersion'] = 'unknown'; }
+    $items = array_values(array_filter($payload['items'], static function ($item) use ($type) {
         return is_array($item)
             && ($item['tipo'] ?? '') === $type
             && (int) ($item['estado']['codigo'] ?? 0) === 1;
     }));
+    return array_map(static function ($item) use ($payload) {
+        $offer = tmd_inventory_api_normalize_promotion($item['promocion'] ?? null, $payload, time());
+        unset($item['promocion']);
+        if ($offer !== null) {
+            $item['promocion'] = $offer;
+        }
+        return $item;
+    }, $items);
 }
 
 function tmd_inventory_api_request_value($key) {
@@ -433,8 +753,10 @@ function tmd_inventory_api_filter_items($items, $type) {
     $voltage = tmd_inventory_api_request_value('api_voltaje');
     $capacity = tmd_inventory_api_request_value('api_capacidad');
     $condition = tmd_inventory_api_request_value('api_condicion');
+    $promotion = tmd_inventory_api_request_value('api_promocion') === '1';
 
-    return array_values(array_filter($items, static function ($item) use ($type, $brand, $category, $subcategory, $collapsed_height, $lift_height, $condition, $operator, $reach, $voltage, $capacity) {
+    return array_values(array_filter($items, static function ($item) use ($type, $brand, $category, $subcategory, $collapsed_height, $lift_height, $condition, $operator, $reach, $voltage, $capacity, $promotion) {
+        if ($promotion && ! tmd_inventory_api_active_promotion($item)) { return false; }
         if ($brand && strcasecmp(tmd_inventory_api_text($item['marca'] ?? ''), $brand) !== 0) {
             return false;
         }
@@ -491,7 +813,7 @@ function tmd_inventory_api_status($type, $count) {
 
 function tmd_inventory_api_filter_form($type) {
     $items = tmd_inventory_api_items_by_type($type);
-    if (! $items) {
+    if (! $items && ! tmd_inventory_api_has_snapshot(tmd_inventory_api_payload())) {
         return '<div class="tmd-api-message">Inventario temporalmente no disponible. Intente nuevamente en unos minutos.</div>';
     }
 
@@ -527,6 +849,7 @@ function tmd_inventory_api_filter_form($type) {
         tmd_inventory_api_select('api_condicion', 'Condición', ['Nueva' => 'Nueva', 'Usada' => 'Usada'], tmd_inventory_api_request_value('api_condicion'));
     }
 
+    tmd_inventory_api_select('api_promocion', 'Promociones', ['1' => 'En promoción'], tmd_inventory_api_request_value('api_promocion'));
     echo '<button type="submit">Aplicar filtros</button>';
     echo '<a href="' . esc_url($action) . '">Limpiar filtros</a>';
     echo '</form>';
@@ -561,6 +884,10 @@ function tmd_inventory_api_specs($item, $type, $full = false) {
             'Condición' => ! empty($item['esNueva']) ? 'Nueva' : 'Usada',
             'Estado' => $state,
         ];
+    }
+    // The existing battery origin flag is not proof of commercial condition.
+    if ($type === 'bateria' && tmd_inventory_api_active_promotion($item)) {
+        unset($values['Condición']);
     }
     return array_filter($values, static fn($value) => $value !== '');
 }
@@ -619,6 +946,7 @@ function tmd_inventory_api_card_data($item, $type) {
                 : tmd_inventory_api_number($spec['amperaje_ah'] ?? 0, ' Ah'),
         ],
         'specs' => $public_specs,
+        ...(tmd_inventory_api_active_promotion($item) ? ['promocion' => tmd_inventory_api_active_promotion($item)] : []),
     ];
 }
 
@@ -650,7 +978,9 @@ function tmd_inventory_api_render_card($card) {
         $class = ! empty($tag['className']) ? ' class="' . esc_attr($tag['className']) . '"' : '';
         echo '<span' . $class . '>' . esc_html($tag['label'] ?? '') . '</span>';
     }
-    echo '</div><h3><a href="' . esc_url($card['detailUrl'] ?? '') . '">' . esc_html($card['title'] ?? '') . '</a></h3>';
+    echo '</div>';
+    tmd_inventory_api_render_promotion($card);
+    echo '<h3><a href="' . esc_url($card['detailUrl'] ?? '') . '">' . esc_html($card['title'] ?? '') . '</a></h3>';
     echo '<div class="tmd-api-specs">';
     foreach ($card['specs'] ?? [] as $spec) {
         echo '<div><span>' . esc_html($spec['label'] ?? '') . '</span><strong>' . esc_html($spec['value'] ?? '') . '</strong></div>';
@@ -681,6 +1011,7 @@ function tmd_inventory_api_detail($item, $type) {
     echo '</div><div class="tmd-api-detail-body">';
     echo '<span class="tmd-api-detail-kind">' . esc_html($type === 'montacargas' ? 'Equipo disponible' : 'Batería disponible') . '</span>';
     echo '<h2>' . esc_html($title) . '</h2>';
+    tmd_inventory_api_render_promotion($item);
     echo '<div class="tmd-api-specs is-detail">';
     foreach (tmd_inventory_api_specs($item, $type, true) as $label => $value) {
         echo '<div><span>' . esc_html($label) . '</span><strong>' . esc_html($value) . '</strong></div>';
@@ -692,7 +1023,7 @@ function tmd_inventory_api_detail($item, $type) {
 
 function tmd_inventory_api_grid($type, $per_page) {
     $all_items = tmd_inventory_api_items_by_type($type);
-    if (! $all_items) {
+    if (! $all_items && ! tmd_inventory_api_has_snapshot(tmd_inventory_api_payload())) {
         return '<div class="tmd-api-message">No fue posible cargar inventario. El catálogo reintentará automáticamente.</div>';
     }
 
@@ -715,6 +1046,13 @@ function tmd_inventory_api_grid($type, $per_page) {
 
     ob_start();
     echo '<div class="tmd-api-results" data-tmd-api-results data-api-type="' . esc_attr($type) . '" data-api-per-page="' . esc_attr((string) $per_page) . '" data-api-label="' . esc_attr($label) . '">';
+    $offers = array_values(array_filter($public_items, 'tmd_inventory_api_active_promotion'));
+    echo '<section class="tmd-api-promotions" data-api-promotions' . ($offers ? '' : ' hidden') . ' aria-label="Promociones de venta">';
+    echo '<h2>Oportunidades en promoción</h2><div class="tmd-api-promotion-track" data-api-promotion-track tabindex="0" aria-label="Deslice para ver más promociones">';
+    foreach ($offers as $offer) {
+        tmd_inventory_api_render_card($offer);
+    }
+    echo '</div><button type="button" data-api-promotions-filter>Ver todas las promociones</button></section>';
     tmd_inventory_api_status($type, count($filtered_items));
 
     echo '<div class="tmd-api-grid">';
@@ -729,7 +1067,7 @@ function tmd_inventory_api_grid($type, $per_page) {
     if (is_string($json)) {
         echo '<script type="application/json" data-tmd-api-items>' . $json . '</script>';
     }
-    echo '<div class="tmd-api-message" data-tmd-api-empty hidden>No encontramos resultados con estos filtros.</div>';
+    echo '<div class="tmd-api-message" data-tmd-api-empty' . ($filtered_items ? ' hidden' : '') . '>No encontramos resultados con estos filtros.</div>';
     echo '<nav class="tmd-api-pagination" data-tmd-api-pagination aria-label="Páginas del catálogo"></nav>';
     echo '</div>';
     return ob_get_clean();
@@ -756,6 +1094,20 @@ add_action('init', function () {
         return tmd_inventory_api_filter_form('bateria');
     });
 }, 2000);
+
+function tmd_inventory_catalog_nocache() {
+    if (! is_page([49, 63, 'equipos', 'energia'])) {
+        return;
+    }
+    if (! defined('DONOTCACHEPAGE')) {
+        define('DONOTCACHEPAGE', true);
+    }
+    // The installed LiteSpeed plugin exposes this explicit no-cache API.
+    // This does not replace the URI exclusions and purge required at cutover.
+    do_action('litespeed_control_set_nocache', 'Inventory catalog snapshot freshness');
+    nocache_headers();
+}
+add_action('template_redirect', 'tmd_inventory_catalog_nocache', 0);
 
 add_action('wp_enqueue_scripts', function () {
     if (! is_page([49, 63, 'alquiler-montacargas-electricos'])) {
