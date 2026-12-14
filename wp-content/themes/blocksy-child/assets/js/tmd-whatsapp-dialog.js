@@ -13,6 +13,7 @@
     const nameInput = form.elements.namedItem('name');
     const phoneInput = form.elements.namedItem('phone');
     const batteryInterestInput = form.elements.namedItem('battery_interest');
+    const batterySpecsInput = form.elements.namedItem('battery_specs');
     const durationInput = form.elements.namedItem('duration');
     const closeButton = dialog.querySelector('[data-tmd-whatsapp-close]');
     let activeTrigger = null;
@@ -64,6 +65,7 @@
 
       const name = nameInput.value.trim().replace(/[\r\n]+/g, ' ');
       const phone = phoneInput.value.trim().replace(/[\r\n]+/g, ' ');
+      const batterySpecs = batterySpecsInput?.value.trim().replace(/[\r\n]+/g, ' ');
       const digits = phone.replace(/\D/g, '');
 
       if (name.length < 2) {
@@ -99,6 +101,9 @@
         message.push('Motivo de consulta: ' + batteryInterestInput.value);
       } else if (durationInput) {
         message.push('Duración estimada del alquiler: ' + (durationInput.value || 'No especificada'));
+      }
+      if (batterySpecs) {
+        message.push('Voltaje y capacidad de la batería actual: ' + batterySpecs);
       }
 
       whatsappUrl.searchParams.set('text', message.join('\n'));

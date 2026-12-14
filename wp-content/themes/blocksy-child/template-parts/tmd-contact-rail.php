@@ -126,6 +126,10 @@ if (is_page(57)) {
           <option value="Alquiler de baterías">Alquiler de baterías</option>
         </select>
       </label>
+      <label class="tmd-whatsapp-dialog__field">
+        <span>Voltaje y capacidad de la batería actual <em>(opcional)</em></span>
+        <input name="battery_specs" type="text" placeholder="Ej. 48 V, 500 Ah" maxlength="120">
+      </label>
       <?php else : ?>
       <label class="tmd-whatsapp-dialog__field">
         <span>Duración estimada del alquiler <em>(opcional)</em></span>

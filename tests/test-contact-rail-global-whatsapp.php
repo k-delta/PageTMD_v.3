@@ -65,5 +65,17 @@ foreach ([
         $expected_options === $options[1] && false === strpos($page_html, 'name="' . $other_field . '"'),
         'El modal muestra el selector opcional correspondiente en ' . $page . '.'
     );
+    preg_match('/<input\b([^>]*\bname="battery_specs"[^>]*)>/', $page_html, $battery_specs);
+    if ('baterias-para-montacargas' === $page) {
+        contact_rail_assert(
+            isset($battery_specs[1])
+                && contact_rail_has_attribute($battery_specs[1], 'type', 'text')
+                && ! preg_match('/\brequired\b/', $battery_specs[1])
+                && false !== strpos($page_html, 'Voltaje y capacidad de la batería actual'),
+            'El modal de baterías solicita el voltaje y la capacidad como dato opcional.'
+        );
+    } else {
+        contact_rail_assert([] === $battery_specs, 'El modal de alquiler no solicita datos de la batería.');
+    }
 }
 fwrite(STDOUT, "OK: botón flotante y modal de WhatsApp global.\n");
