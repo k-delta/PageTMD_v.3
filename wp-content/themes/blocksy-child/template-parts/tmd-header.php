@@ -24,6 +24,8 @@ $tmd_commercial_battery_url = function_exists('tmd_commercial_landing_nav_url')
     ? tmd_commercial_landing_nav_url('baterias-para-montacargas')
     : '';
 
+$tmd_parts_nav_enabled = function_exists('tmd_parts_menu_enabled') && tmd_parts_menu_enabled();
+
 $equipos = [
     [
         'title' => 'Estibadores y Apiladores',
@@ -162,6 +164,10 @@ $tmd_account_label     = $tmd_account_logged_in ? 'Mi cuenta' : 'Ingresar o regi
       <button class="tmd-mm-nav-link" type="button" data-tmd-panel="energia">
         ENERGÍA <span class="chev">▾</span>
       </button>
+
+      <?php if ($tmd_parts_nav_enabled) : ?>
+        <a class="tmd-mm-nav-link" href="<?php echo esc_url(home_url('/repuestos/')); ?>">REPUESTOS</a>
+      <?php endif; ?>
 
       <button class="tmd-mm-nav-link" type="button" data-tmd-panel="mant">
         SERVICIOS <span class="chev">▾</span>
@@ -378,6 +384,14 @@ $tmd_account_label     = $tmd_account_logged_in ? 'Mi cuenta' : 'Ingresar o regi
             </div>
           </div>
         </section>
+
+        <?php if ($tmd_parts_nav_enabled) : ?>
+          <section class="tmd-mm-mobile-section">
+            <div class="tmd-mm-mobile-section-row">
+              <a class="tmd-mm-mobile-section-link" href="<?php echo esc_url(home_url('/repuestos/')); ?>">Repuestos</a>
+            </div>
+          </section>
+        <?php endif; ?>
 
         <section class="tmd-mm-mobile-section" data-mobile-section="mant">
           <div class="tmd-mm-mobile-section-row">

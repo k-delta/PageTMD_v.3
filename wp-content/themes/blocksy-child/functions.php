@@ -2627,6 +2627,8 @@ require_once get_stylesheet_directory() . '/inc/tmd-brand-carousel.php';
 
 /* TMD_INVENTORY_API_START */
 require_once get_stylesheet_directory() . '/inc/tmd-inventory-api.php';
+require_once get_stylesheet_directory() . '/inc/tmd-parts-catalog.php';
+require_once get_stylesheet_directory() . '/inc/tmd-parts-catalog-view.php';
 /* TMD_INVENTORY_API_END */
 
 /* TMD_LOGO_CAROUSEL_AUTOPLAY_START */

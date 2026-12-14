@@ -38,3 +38,7 @@ No habilitar comercio sin:
 5. Políticas comerciales.
 6. Pruebas de compra.
 7. Revisión de seguridad.
+
+### Catálogo de repuestos (candidato local)
+
+El nuevo catálogo es exclusivamente de consulta y cotización. Publica fichas comerciales desde Inventario, con descuento porcentual vigente y disponibilidad declarada; una ficha no disponible conserva la consulta sin promoción. No muestra valores monetarios ni habilita tienda, carrito, checkout, pagos o cantidades. La cotización conserva el ID de ficha y condición, incluso con SKU compartido. Los gates de activación y la página real quedan pendientes de autorización; no cambia el estado productivo del comercio.

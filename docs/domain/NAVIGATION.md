@@ -49,3 +49,7 @@ No modificar atributos persistidos en `post_content` sin revisar el contenido al
 | `/repuestos/` | 404 | Sección no publicada |
 
 Verificar el comportamiento real antes de cambiar esta tabla.
+
+### REPUESTOS: navegación local, no activada
+
+Se implementó una entrada directa entre ENERGÍA y SERVICIOS en escritorio y drawer móvil, condicionada al gate comercial y a una página raíz publicada con slug `repuestos`. `page-repuestos.php` renderiza el nuevo catálogo sin reutilizar el contenido histórico de tienda. Se mantiene el estado documentado de producción hasta verificarlo y autorizar el corte; no se creó una página en la base de datos.

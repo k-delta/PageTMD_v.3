@@ -12,6 +12,7 @@
     const form = dialog.querySelector('[data-tmd-whatsapp-form]');
     const nameInput = form.elements.namedItem('name');
     const phoneInput = form.elements.namedItem('phone');
+    const batteryInterestInput = form.elements.namedItem('battery_interest');
     const durationInput = form.elements.namedItem('duration');
     const closeButton = dialog.querySelector('[data-tmd-whatsapp-close]');
     let activeTrigger = null;
@@ -63,7 +64,6 @@
 
       const name = nameInput.value.trim().replace(/[\r\n]+/g, ' ');
       const phone = phoneInput.value.trim().replace(/[\r\n]+/g, ' ');
-      const duration = durationInput.value;
       const digits = phone.replace(/\D/g, '');
 
       if (name.length < 2) {
@@ -89,13 +89,19 @@
       }
 
       const message = [
-        'Hola, quiero asesoría sobre alquiler de montacargas.',
+        batteryInterestInput
+          ? 'Hola, quiero asesoría sobre baterías para montacargas.'
+          : 'Hola, quiero asesoría sobre alquiler de montacargas.',
         'Nombre completo: ' + name,
-        'Número de teléfono: ' + phone,
-        'Duración estimada del alquiler: ' + (duration || 'No especificada')
-      ].join('\n');
+        'Número de teléfono: ' + phone
+      ];
+      if (batteryInterestInput && batteryInterestInput.value) {
+        message.push('Motivo de consulta: ' + batteryInterestInput.value);
+      } else if (durationInput) {
+        message.push('Duración estimada del alquiler: ' + (durationInput.value || 'No especificada'));
+      }
 
-      whatsappUrl.searchParams.set('text', message);
+      whatsappUrl.searchParams.set('text', message.join('\n'));
       window.open(whatsappUrl.toString(), '_blank', 'noopener,noreferrer');
       dialog.close();
     });

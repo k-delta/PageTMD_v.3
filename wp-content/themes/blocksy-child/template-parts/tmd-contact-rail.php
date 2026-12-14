@@ -117,6 +117,16 @@ if (is_page(57)) {
         <span>Número de teléfono</span>
         <input name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="Teléfono" maxlength="25" required>
       </label>
+      <?php if (is_page('baterias-para-montacargas')) : ?>
+      <label class="tmd-whatsapp-dialog__field">
+        <span>¿Qué te interesa sobre baterías? <em>(opcional)</em></span>
+        <select name="battery_interest">
+          <option value="">—Por favor, elige una opción—</option>
+          <option value="Compra de baterías">Compra de baterías</option>
+          <option value="Alquiler de baterías">Alquiler de baterías</option>
+        </select>
+      </label>
+      <?php else : ?>
       <label class="tmd-whatsapp-dialog__field">
         <span>Duración estimada del alquiler <em>(opcional)</em></span>
         <select name="duration">
@@ -129,6 +139,7 @@ if (is_page(57)) {
           <option value="Más de 1 año">Más de 1 año</option>
         </select>
       </label>
+      <?php endif; ?>
       <label class="tmd-whatsapp-dialog__consent">
         <input name="privacy" type="checkbox" required>
         <span>Acepto la <a href="<?php echo esc_url(home_url('/nosotros/legal/politica-de-privacidad/')); ?>" target="_blank" rel="noopener noreferrer">política de privacidad y tratamiento de datos personales</a>.</span>

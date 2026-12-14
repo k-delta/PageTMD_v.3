@@ -1,5 +1,7 @@
 <?php
-function is_page($page = ''): bool { return false; }
+function is_page($page = ''): bool { return $page === ($GLOBALS['contact_rail_page'] ?? null); }
+function home_url(string $path): string { return 'https://example.test' . $path; }
+function esc_url(string $url): string { return htmlspecialchars($url, ENT_QUOTES, 'UTF-8'); }
 
 ob_start();
 require dirname(__DIR__) . '/wp-content/themes/blocksy-child/template-parts/tmd-contact-rail.php';
@@ -49,4 +51,19 @@ contact_rail_assert(
         && false !== strpos($css, 'background: #25d366;'),
     'El botón usa estilos globales y permanece disponible también en móvil.'
 );
-fwrite(STDOUT, "OK: botón flotante de WhatsApp global.\n");
+foreach ([
+    'baterias-para-montacargas' => ['battery_interest', 'duration', ['', 'Compra de baterías', 'Alquiler de baterías']],
+    'alquiler-montacargas-electricos' => ['duration', 'battery_interest', ['', 'Mínimo 15 días', '1 mes', '3 meses', '6 meses', '1 año', 'Más de 1 año']],
+] as $page => [$field, $other_field, $expected_options]) {
+    $GLOBALS['contact_rail_page'] = $page;
+    ob_start();
+    require dirname(__DIR__) . '/wp-content/themes/blocksy-child/template-parts/tmd-contact-rail.php';
+    $page_html = (string) ob_get_clean();
+    preg_match('/<select name="' . $field . '">(.*?)<\/select>/s', $page_html, $select);
+    preg_match_all('/<option value="([^"]*)">/', $select[1] ?? '', $options);
+    contact_rail_assert(
+        $expected_options === $options[1] && false === strpos($page_html, 'name="' . $other_field . '"'),
+        'El modal muestra el selector opcional correspondiente en ' . $page . '.'
+    );
+}
+fwrite(STDOUT, "OK: botón flotante y modal de WhatsApp global.\n");
