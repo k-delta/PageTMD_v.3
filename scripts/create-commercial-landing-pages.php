@@ -380,7 +380,7 @@ HTML));
         <img src="TMD_ASSETS/mega-menu/energy-baterias-plomo.webp" alt="" loading="lazy" decoding="async">
         <div class="tmd-commercial-landing__solution-copy">
           <h3>Baterías de tracción plomo-ácido:</h3>
-          <p>seleccionadas por voltaje, amperios hora y dimensiones del compartimiento.</p>
+          <p>Baterías industriales para montacargas y apiladores eléctricos, seleccionadas según el voltaje, la capacidad en amperios-hora y las dimensiones del compartimiento.</p>
           <span class="tmd-commercial-landing__solution-arrow" aria-hidden="true">→</span>
         </div>
       </a>
@@ -499,13 +499,13 @@ HTML));
   <div class="tmd-commercial-landing__container">
     <div class="tmd-commercial-landing__section-heading tmd-commercial-landing__section-heading--split">
       <h2 id="tmd-battery-faq-heading">Preguntas frecuentes sobre baterías de montacargas eléctricos</h2>
-      <h3>Baterías montacargas: compatibilidad, carga, mantenimiento y monitoreo</h3>
+      <h3>Compatibilidad, precios, carga y mantenimiento de baterías de tracción</h3>
     </div>
     <div class="tmd-commercial-landing__faq-grid tmd-commercial-landing__faq-grid--battery">
       <div class="tmd-commercial-landing__faq-column">
-        <details class="tmd-commercial-landing__faq-item"><summary>¿Qué batería necesita mi montacargas eléctrico?</summary><div class="tmd-commercial-landing__faq-answer"><p>La que coincide con el equipo en voltaje, amperios hora, dimensiones, peso y tipo y posición del conector, y que rinde las horas que trabaja por turno. Si una de esas medidas no coincide, la batería no entra en el compartimiento, no conecta o no alcanza para la jornada.</p></div></details>
-        <details class="tmd-commercial-landing__faq-item"><summary>¿Cuánto dura una batería de tracción para montacargas?</summary><div class="tmd-commercial-landing__faq-answer"><p>Depende de los ciclos de carga que cumple, de las horas de trabajo por turno y del mantenimiento. Un cargador que no corresponde a su voltaje o a su tecnología, un nivel de electrolito descuidado y los turnos sin tiempo para completar la carga reducen la vida útil de las celdas.</p></div></details>
-        <details class="tmd-commercial-landing__faq-item"><summary>¿Venden y alquilan baterías para montacargas?</summary><div class="tmd-commercial-landing__faq-answer"><p>Sí. Puedes comprar la batería o alquilarla, según tu presupuesto y la vida útil que le quede al equipo. Tenemos baterías en inventario, y la disponibilidad de la referencia se confirma con el voltaje, la capacidad y las dimensiones. Si necesitas también el equipo, alquilamos montacargas eléctricos.</p></div></details>
+        <details class="tmd-commercial-landing__faq-item"><summary>¿Mi montacargas eléctrico necesita una batería de tracción de 24 V o de 48 V?</summary><div class="tmd-commercial-landing__faq-answer"><p>Consulta el voltaje nominal en la ficha del equipo. Al comparar baterías de tracción de 48 V o de 24 V, confirma también la capacidad en amperios-hora, las dimensiones, el peso y el tipo y la posición del conector. Para elegir baterías para apiladores eléctricos se revisan los mismos datos, junto con las horas de trabajo por turno.</p></div></details>
+        <details class="tmd-commercial-landing__faq-item"><summary>¿Cuánto dura una batería de tracción para montacargas?</summary><div class="tmd-commercial-landing__faq-answer"><p>La vida útil de las baterías de tracción para vehículos eléctricos de bodega, como montacargas y apiladores, depende de los ciclos de carga, las horas de trabajo por turno y el mantenimiento. Un cargador incompatible, un nivel de electrolito descuidado o los turnos sin tiempo para completar la carga pueden acortar la vida útil de las celdas.</p></div></details>
+        <details class="tmd-commercial-landing__faq-item"><summary>¿Cómo consultar precios de baterías para montacargas eléctricos?</summary><div class="tmd-commercial-landing__faq-answer"><p>El precio depende de la referencia compatible y de si eliges compra o alquiler. Para cotizar la venta de baterías para montacargas eléctricos o solicitar el alquiler, comparte la marca y el modelo del equipo y el voltaje y la capacidad de la batería actual. Con esos datos revisamos las dimensiones, confirmamos la disponibilidad y verificamos si necesitas un cargador.</p><p>Si necesitas también el equipo, alquilamos montacargas eléctricos.</p></div></details>
       </div>
       <div class="tmd-commercial-landing__faq-column">
         <details class="tmd-commercial-landing__faq-item"><summary>¿Qué mantenimiento necesita una batería de plomo-ácido?</summary><div class="tmd-commercial-landing__faq-answer"><p>Control del nivel de electrolito, revisión de conexiones, limpieza y ciclos de carga completos. La frecuencia se programa por horas de uso, turnos e historial de fallas más que por calendario, y cambia entre una operación de un turno y otra de varios turnos por día.</p></div></details>

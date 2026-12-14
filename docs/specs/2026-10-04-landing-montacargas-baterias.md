@@ -2,6 +2,7 @@
 
 ## Estado
 
+- Enmienda editorial solicitada — 2026-12-14. En `/baterias-para-montacargas/`, incorporar las búsquedas de venta, precios, baterías industriales y de tracción, 24 V, 48 V y apiladores eléctricos en el texto visible de la maqueta. Los voltajes se presentan como criterios de compatibilidad y los precios se consultan por cotización. Se conserva la estructura de DEC-11 y la oferta de plomo-ácido.
 - Versión base aprobada — 2026-10-04. La instrucción del usuario «implementa el spec» aprueba las rutas y la dirección visual de la primera versión, con posibilidad de ajustar después textos e imágenes.
 - Enmienda DEC-10 aprobada — 2026-10-04. El usuario aprobó la versión escrita del SPEC para los iconos de los tres textos existentes del hero de baterías.
 - Enmienda DEC-11 terminada — 2026-10-05. La solicitud «implementa esta maqueta» y la aclaración «los cambios de este markdown son superiores a los anteriores hechos» autorizaron que `/Users/lauracatalinapreciadoballen/Downloads/02-baterias-maqueta-9-secciones-tecnimontacargas.md` reemplazara la dirección de contenido y diseño anterior de `/baterias-para-montacargas/`. Sustituye para baterías el hero, sus tres apoyos DEC-10, todos los bloques y preguntas frecuentes anteriores, y los requisitos 15–19, 25, 26 y 28 que entren en conflicto. La página de alquiler, la navegación global, los destinos existentes de energía y la capa global del sitio quedaron fuera de esta sustitución.

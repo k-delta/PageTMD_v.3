@@ -93,6 +93,19 @@ function tmd_battery_visual_rule(string $css, string $selector, bool $mobile = f
 $page_content = tmd_commercial_landing_script_page_content('battery', 1559);
 $css = (string) file_get_contents(dirname(__DIR__) . '/wp-content/themes/blocksy-child/assets/css/tmd-commercial-landings.css');
 
+foreach ([
+    'venta de baterías para montacargas eléctricos',
+    'Baterías industriales para montacargas',
+    'baterías para apiladores eléctricos',
+    'baterías de tracción de 48 V o de 24 V',
+    'baterías de tracción para vehículos eléctricos de bodega',
+    'precios de baterías para montacargas eléctricos',
+    'El precio depende de la referencia compatible',
+] as $phrase) {
+    tmd_battery_visual_assert(false !== strpos($page_content, $phrase), 'falta el texto visible sobre ' . $phrase);
+}
+tmd_battery_visual_assert(false === stripos($page_content, 'litio'), 'la página debe conservar el alcance comercial de plomo-ácido');
+
 $hero_match = [];
 tmd_battery_visual_assert(
     1 === preg_match('/<section\\b[^>]*tmd-commercial-landing__hero--battery-maqueta[^>]*>[\\s\\S]*?<\\/section>/', $page_content, $hero_match),
