@@ -151,6 +151,7 @@ function tmd_commercial_landing_electric_inventory_grid(): string
     ob_start();
     echo '<div class="tmd-api-grid">';
     foreach ($electric_items as $item) {
+        unset($item['promocion']);
         tmd_inventory_api_card($item, 'montacargas');
     }
     echo '</div>';

@@ -218,10 +218,11 @@ function tmd_inventory_api_active_promotion($item) {
         && is_int($offer['validUntil'] ?? null) && $offer['validUntil'] > time() ? $offer : null;
 }
 
-function tmd_inventory_api_render_promotion($item) {
+function tmd_inventory_api_render_promotion($item, $over_image = false) {
     $offer = tmd_inventory_api_active_promotion($item);
     if ($offer !== null) {
-        echo '<span class="tmd-api-promotion" data-api-promotion-until="' . esc_attr((string) $offer['validUntil']) . '">PROMOCIÓN ' . esc_html((string) $offer['porcentaje']) . '% OFF</span>';
+        $class = $over_image ? 'tmd-api-promotion tmd-api-promotion--photo' : 'tmd-api-promotion';
+        echo '<span class="' . esc_attr($class) . '" data-api-promotion-until="' . esc_attr((string) $offer['validUntil']) . '"><span>PROMOCIÓN</span> <strong>' . esc_html((string) $offer['porcentaje']) . '% OFF</strong></span>';
     }
 }
 
@@ -852,7 +853,8 @@ function tmd_inventory_api_filter_form($type) {
         tmd_inventory_api_select('api_condicion', 'Condición', ['Nueva' => 'Nueva', 'Usada' => 'Usada'], tmd_inventory_api_request_value('api_condicion'));
     }
 
-    tmd_inventory_api_select('api_promocion', 'Promociones', ['1' => 'En promoción'], tmd_inventory_api_request_value('api_promocion'));
+    $promoted = tmd_inventory_api_request_value('api_promocion') === '1' ? '1' : '';
+    echo '<input type="hidden" name="api_promocion" value="' . esc_attr($promoted) . '">';
     echo '<button type="submit">Aplicar filtros</button>';
     echo '<a href="' . esc_url($action) . '">Limpiar filtros</a>';
     echo '</form>';
@@ -915,8 +917,18 @@ function tmd_inventory_api_card_data($item, $type) {
             ['label' => 'Batería', 'className' => ''],
             ['label' => $state, 'className' => ''],
         ];
+    $specs = tmd_inventory_api_specs($item, $type);
+    $summary = [];
+    if ($type === 'bateria') {
+        foreach (['Voltaje', 'Capacidad'] as $label) {
+            if (isset($specs[$label])) {
+                $summary[] = $specs[$label];
+                unset($specs[$label]);
+            }
+        }
+    }
     $public_specs = [];
-    foreach (array_slice(tmd_inventory_api_specs($item, $type), 0, 5, true) as $label => $value) {
+    foreach (array_slice($specs, 0, 5, true) as $label => $value) {
         $public_specs[] = ['label' => $label, 'value' => $value];
     }
 
@@ -948,6 +960,7 @@ function tmd_inventory_api_card_data($item, $type) {
                 ? tmd_inventory_api_number($spec['capacidad_ton'] ?? 0, ' ton')
                 : tmd_inventory_api_number($spec['amperaje_ah'] ?? 0, ' Ah'),
         ],
+        ...($summary ? ['summary' => implode(' · ', $summary)] : []),
         'specs' => $public_specs,
         ...(tmd_inventory_api_active_promotion($item) ? ['promocion' => tmd_inventory_api_active_promotion($item)] : []),
     ];
@@ -976,14 +989,18 @@ function tmd_inventory_api_render_card($card) {
     if (! empty($card['image'])) {
         echo '<img src="' . esc_url($card['image']) . '" alt="' . esc_attr($card['title'] ?? '') . '" loading="lazy">';
     }
-    echo '</a><div class="' . esc_attr($card['classes']['body'] ?? '') . '"><div class="tmd-api-tags">';
+    echo '</a>';
+    tmd_inventory_api_render_promotion($card, true);
+    echo '<div class="' . esc_attr($card['classes']['body'] ?? '') . '"><div class="tmd-api-tags">';
     foreach ($card['tags'] ?? [] as $tag) {
         $class = ! empty($tag['className']) ? ' class="' . esc_attr($tag['className']) . '"' : '';
         echo '<span' . $class . '>' . esc_html($tag['label'] ?? '') . '</span>';
     }
     echo '</div>';
-    tmd_inventory_api_render_promotion($card);
     echo '<h3><a href="' . esc_url($card['detailUrl'] ?? '') . '">' . esc_html($card['title'] ?? '') . '</a></h3>';
+    if (! empty($card['summary'])) {
+        echo '<p class="tmd-api-card-summary">' . esc_html($card['summary']) . '</p>';
+    }
     echo '<div class="tmd-api-specs">';
     foreach ($card['specs'] ?? [] as $spec) {
         echo '<div><span>' . esc_html($spec['label'] ?? '') . '</span><strong>' . esc_html($spec['value'] ?? '') . '</strong></div>';
@@ -1026,7 +1043,7 @@ function tmd_inventory_api_detail($item, $type) {
 
 function tmd_inventory_api_grid($type, $per_page) {
     $all_items = tmd_inventory_api_items_by_type($type);
-    $catalog_results_attributes = is_page([49, 63])
+    $catalog_results_attributes = is_page([49, 63, 'equipos', 'energia'])
         ? ' id="tmd-api-results" tabindex="-1" role="region" aria-label="Resultados del catálogo"'
         : '';
     if (! $all_items && ! tmd_inventory_api_has_snapshot(tmd_inventory_api_payload())) {
@@ -1052,13 +1069,8 @@ function tmd_inventory_api_grid($type, $per_page) {
 
     ob_start();
     echo '<div class="tmd-api-results"' . $catalog_results_attributes . ' data-tmd-api-results data-api-type="' . esc_attr($type) . '" data-api-per-page="' . esc_attr((string) $per_page) . '" data-api-label="' . esc_attr($label) . '">';
-    $offers = array_values(array_filter($public_items, 'tmd_inventory_api_active_promotion'));
-    echo '<section class="tmd-api-promotions" data-api-promotions' . ($offers ? '' : ' hidden') . ' aria-label="Promociones de venta">';
-    echo '<h2>Oportunidades en promoción</h2><div class="tmd-api-promotion-track" data-api-promotion-track tabindex="0" aria-label="Deslice para ver más promociones">';
-    foreach ($offers as $offer) {
-        tmd_inventory_api_render_card($offer);
-    }
-    echo '</div><button type="button" data-api-promotions-filter>Ver todas las promociones</button></section>';
+    $has_offers = (bool) array_filter($public_items, 'tmd_inventory_api_active_promotion');
+    tmd_inventory_api_promotion_toolbar($type, $has_offers, count($filtered_items));
     tmd_inventory_api_status($type, count($filtered_items));
 
     echo '<div class="tmd-api-grid">';
@@ -1073,20 +1085,115 @@ function tmd_inventory_api_grid($type, $per_page) {
     if (is_string($json)) {
         echo '<script type="application/json" data-tmd-api-items>' . $json . '</script>';
     }
-    echo '<div class="tmd-api-message" data-tmd-api-empty' . ($filtered_items ? ' hidden' : '') . '>No encontramos resultados con estos filtros.</div>';
+    $product = $type === 'bateria' ? 'baterías' : 'montacargas';
+    $empty_message = tmd_inventory_api_request_value('api_promocion') === '1'
+        ? 'No encontramos ' . $product . ' en promoción con estos filtros.'
+        : 'No encontramos resultados con estos filtros.';
+    echo '<div class="tmd-api-message" data-tmd-api-empty' . ($filtered_items ? ' hidden' : '') . '>' . esc_html($empty_message) . '</div>';
     echo '<nav class="tmd-api-pagination" data-tmd-api-pagination aria-label="Páginas del catálogo"></nav>';
     echo '</div>';
     return ob_get_clean();
 }
 
+function tmd_inventory_api_promotion_view_url($type, $promoted) {
+    $battery = $type === 'bateria';
+    $keys = $battery
+        ? ['api_voltaje', 'api_capacidad', 'api_condicion']
+        : ['api_marca', 'api_categoria', 'api_subcategoria', 'api_altura_colapsada',
+            'api_altura_levante', 'api_capacidad', 'api_condicion', 'api_operario', 'api_reach'];
+    $args = [];
+    foreach ($keys as $key) {
+        $value = tmd_inventory_api_request_value($key);
+        if ($value !== '') {
+            $args[$key] = $value;
+        }
+    }
+    if ($promoted) {
+        $args['api_promocion'] = '1';
+    }
+    return add_query_arg($args, home_url($battery ? '/energia/' : '/equipos/')) . '#tmd-api-results';
+}
+
+function tmd_inventory_api_promotion_toolbar($type, $has_offers, $count) {
+    $promoted = tmd_inventory_api_request_value('api_promocion') === '1';
+    $battery = $type === 'bateria';
+    $all_label = $battery ? 'Todas las baterías' : 'Todos los equipos';
+    $noun = $battery ? 'batería' : 'equipo';
+    $result_summary = $count . ' ' . $noun . ($count === 1 ? '' : 's')
+        . ($promoted ? ' en promoción' : ($count === 1 ? ' disponible' : ' disponibles'));
+    ?>
+    <div class="tmd-equipment-views" data-equipment-views<?php echo $has_offers || $promoted ? '' : ' hidden'; ?>>
+      <nav aria-label="Vista del catálogo">
+        <a href="<?php echo esc_url(tmd_inventory_api_promotion_view_url($type, false)); ?>" data-equipment-view=""<?php echo $promoted ? '' : ' aria-current="true"'; ?>><?php echo esc_html($all_label); ?></a>
+        <a href="<?php echo esc_url(tmd_inventory_api_promotion_view_url($type, true)); ?>" data-equipment-view="1"<?php echo $promoted ? ' aria-current="true"' : ''; ?><?php echo $has_offers ? '' : ' hidden'; ?>>En promoción</a>
+      </nav>
+      <span role="status" tabindex="-1" data-equipment-count><?php echo esc_html($result_summary); ?></span>
+    </div>
+    <?php
+}
+
+function tmd_inventory_api_promotion_banner($type) {
+    $battery = $type === 'bateria';
+    $title_end = $battery ? 'en baterías' : 'de compra';
+    $title = 'Oportunidades ' . $title_end;
+    $product = $battery ? 'baterías de tracción' : 'montacargas usados';
+    $description = $battery ? 'Baterías de tracción seleccionadas para venta.' : 'Montacargas usados seleccionados para venta.';
+    $action = $battery ? 'Ver baterías en promoción' : 'Ver equipos en promoción';
+    $percentages = [];
+    foreach (tmd_inventory_api_items_by_type($type) as $item) {
+        $offer = tmd_inventory_api_active_promotion($item);
+        if ($offer !== null) {
+            $percentages[$offer['porcentaje']] = $offer['porcentaje'];
+        }
+    }
+    if (! $percentages) {
+        return '';
+    }
+
+    rsort($percentages, SORT_NUMERIC);
+    $percentages = array_slice($percentages, 0, $battery ? 2 : 3);
+    $featured = count($percentages) > 1 ? array_slice($percentages, 0, $battery ? 1 : 2) : [];
+    $cta = tmd_inventory_api_promotion_view_url($type, true);
+    ob_start();
+    ?>
+    <section class="tmd-equipment-promo<?php echo $battery ? ' tmd-equipment-promo--battery' : ''; ?>" data-equipment-promo aria-label="<?php echo esc_attr($title); ?>">
+      <?php foreach ([0, ...$featured] as $index => $percentage) : ?>
+        <div class="tmd-equipment-promo__slide" data-equipment-slide="<?php echo esc_attr((string) $percentage); ?>"<?php echo $index ? ' hidden' : ''; ?>>
+          <div class="tmd-equipment-promo__copy">
+            <h3><?php if ($percentage) : ?><?php echo esc_html((string) $percentage); ?>% de descuento en <mark><?php echo esc_html($product); ?></mark>
+              <?php else : ?>Oportunidades <mark><?php echo esc_html($title_end); ?></mark><?php endif; ?></h3>
+            <p><?php echo esc_html($description); ?></p>
+          </div>
+          <div class="tmd-equipment-promo__tickets" aria-label="Descuentos disponibles">
+            <?php foreach ($percentage ? [$percentage] : $percentages as $ticket) : ?>
+              <span class="tmd-equipment-promo__ticket" data-equipment-ticket="<?php echo esc_attr((string) $ticket); ?>">
+                <strong><?php echo esc_html((string) $ticket); ?>%</strong><span>OFF</span>
+              </span>
+            <?php endforeach; ?>
+          </div>
+          <a class="tmd-equipment-promo__cta" href="<?php echo esc_url($cta); ?>" data-equipment-view="1">
+            <?php echo esc_html($action); ?> <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      <?php endforeach; ?>
+      <?php if ($featured) : ?>
+        <div class="tmd-equipment-promo__controls" data-equipment-controls hidden>
+          <button type="button" data-equipment-step="-1" aria-label="Promoción anterior">‹</button>
+          <div class="tmd-equipment-promo__dots">
+            <?php foreach ([0, ...$featured] as $index => $percentage) : ?>
+              <button type="button" data-equipment-dot="<?php echo esc_attr((string) $percentage); ?>" aria-label="<?php echo esc_attr($index ? $percentage . '% de descuento' : $title); ?>"<?php echo $index ? '' : ' aria-current="true"'; ?>></button>
+            <?php endforeach; ?>
+          </div>
+          <button type="button" data-equipment-step="1" aria-label="Promoción siguiente">›</button>
+        </div>
+      <?php endif; ?>
+    </section>
+    <?php
+    return ob_get_clean();
+}
+
 function tmd_inventory_api_catalog_header_banner_markup($type) {
     $copy = [
-        'montacargas' => [
-            'heading' => 'Explora los montacargas disponibles',
-            'description' => 'Revisa sus características técnicas y solicita una cotización desde cada ficha.',
-            'cta' => 'Ver equipos',
-            'id' => 'equipment',
-        ],
         'bateria' => [
             'heading' => 'Explora las baterías disponibles',
             'description' => 'Consulta voltaje, capacidad y condición antes de solicitar una cotización.',
@@ -1136,11 +1243,11 @@ function tmd_inventory_api_catalog_header_banner_markup($type) {
 }
 
 function tmd_inventory_api_catalog_heading_banner($block_content, $block) {
-    if (! is_array($block) || ! is_page([49, 63]) || tmd_inventory_api_request_value('ficha') !== '') {
+    if (! is_array($block) || ! is_page([49, 63, 'equipos', 'energia']) || tmd_inventory_api_request_value('ficha') !== '') {
         return $block_content;
     }
 
-    $type = is_page(49) ? 'montacargas' : 'bateria';
+    $type = is_page([49, 'equipos']) ? 'montacargas' : 'bateria';
     $heading_group = $type === 'montacargas' ? 'tmd-catalog-heading-row' : 'tmde-heading-row';
     $block_classes = preg_split('/\s+/', trim((string) ($block['attrs']['className'] ?? '')));
     if (($block['blockName'] ?? '') !== 'core/group' || ! in_array($heading_group, $block_classes, true)) {
@@ -1150,6 +1257,11 @@ function tmd_inventory_api_catalog_heading_banner($block_content, $block) {
     $closing_tag_position = strrpos($block_content, '</div>');
     if ($closing_tag_position === false) {
         return $block_content;
+    }
+
+    $promotion = tmd_inventory_api_promotion_banner($type);
+    if ($promotion !== '' || $type === 'montacargas') {
+        return $promotion . $block_content;
     }
 
     $banner = tmd_inventory_api_catalog_header_banner_markup($type);
@@ -1194,7 +1306,7 @@ function tmd_inventory_catalog_nocache() {
 add_action('template_redirect', 'tmd_inventory_catalog_nocache', 0);
 
 add_action('wp_enqueue_scripts', function () {
-    if (! is_page([49, 63, 'alquiler-montacargas-electricos'])) {
+    if (! is_page([49, 63, 'equipos', 'energia', 'alquiler-montacargas-electricos'])) {
         return;
     }
     $css = get_stylesheet_directory() . '/assets/css/tmd-inventory-api.css';

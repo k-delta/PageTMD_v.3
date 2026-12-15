@@ -128,12 +128,20 @@
   const statusCount = results.querySelector('[data-tmd-api-status] strong');
   const emptyMessage = results.querySelector('[data-tmd-api-empty]');
   const pagination = results.querySelector('[data-tmd-api-pagination]');
-  const promotions = results.querySelector('[data-api-promotions]');
-  const promotionTrack = results.querySelector('[data-api-promotion-track]');
+  const equipmentBanner = document.querySelector('[data-equipment-promo]');
+  const equipmentViews = results.querySelector('[data-equipment-views]');
+  const equipmentCount = equipmentViews?.querySelector('[data-equipment-count]');
+  const equipmentViewLinks = document.querySelectorAll('[data-equipment-view]');
+  const slides = Array.from(equipmentBanner?.querySelectorAll('[data-equipment-slide]') || []);
+  const dots = Array.from(equipmentBanner?.querySelectorAll('[data-equipment-dot]') || []);
+  const controls = equipmentBanner?.querySelector('[data-equipment-controls]');
+  let selectedSlide = '0';
+  let availableSlides = [];
   const promotionFilter = form.querySelector('[name="api_promocion"]');
   let promotionTimer;
   const perPage = Math.max(1, Number.parseInt(results.dataset.apiPerPage || '12', 10));
   const resultLabel = results.dataset.apiLabel || 'equipos';
+  const batteryCatalog = results.dataset.apiType === 'bateria';
   const categorySelect = form.querySelector('select[name="api_categoria"]');
   const subcategorySelect = form.querySelector('select[name="api_subcategoria"]');
   let currentPage = 1;
@@ -148,7 +156,7 @@
     const data = new FormData(form);
 
     return {
-      promotion: data.get('api_promocion') || '',
+      promotion: data.get('api_promocion') === '1' ? '1' : '',
       brand: data.get('api_marca') || '',
       category: data.get('api_categoria') || '',
       subcategory: data.get('api_subcategoria') || '',
@@ -182,7 +190,7 @@
     }
   };
 
-  const syncUrl = () => {
+  const syncUrl = (pushHistory) => {
     const url = new URL(form.action, window.location.origin);
     const data = new FormData(form);
 
@@ -192,7 +200,19 @@
       }
     });
 
-    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    const historyUrl = url.pathname + url.search;
+    if (pushHistory && historyUrl !== window.location.pathname + window.location.search) {
+      window.history.pushState({}, '', historyUrl);
+    } else {
+      window.history.replaceState({}, '', historyUrl);
+    }
+    equipmentViewLinks.forEach((link) => {
+      const target = new URL(url);
+      if (link.dataset.equipmentView === '1') target.searchParams.set('api_promocion', '1');
+      else target.searchParams.delete('api_promocion');
+      target.hash = 'tmd-api-results';
+      link.href = target.href;
+    });
   };
 
   const createCard = (card) => {
@@ -241,8 +261,13 @@
       const badge = document.createElement('span');
       badge.className = 'tmd-api-promotion';
       badge.dataset.apiPromotionUntil = String(offer.validUntil);
-      badge.textContent = 'PROMOCIÓN ' + offer.porcentaje + '% OFF';
-      body.append(badge);
+      const label = document.createElement('span');
+      label.textContent = 'PROMOCIÓN';
+      const percentage = document.createElement('strong');
+      percentage.textContent = offer.porcentaje + '% OFF';
+      badge.append(label, ' ', percentage);
+      badge.classList.add('tmd-api-promotion--photo');
+      article.append(badge);
     }
 
     const heading = document.createElement('h3');
@@ -251,6 +276,12 @@
     titleLink.textContent = String(card?.title || '');
     heading.append(titleLink);
     body.append(heading);
+    if (card?.summary) {
+      const summary = document.createElement('p');
+      summary.className = 'tmd-api-card-summary';
+      summary.textContent = card.summary;
+      body.append(summary);
+    }
 
     const specs = document.createElement('div');
     specs.className = 'tmd-api-specs';
@@ -335,19 +366,54 @@
     pagination.append(next);
   };
 
-  function render(resetPage = true, preserveGrid = false) {
+  const showSlide = (value) => {
+    selectedSlide = value;
+    slides.forEach((slide) => { slide.hidden = slide.dataset.equipmentSlide !== value; });
+    dots.forEach((dot) => {
+      if (dot.dataset.equipmentDot === value) dot.setAttribute('aria-current', 'true');
+      else dot.removeAttribute('aria-current');
+    });
+  };
+
+  const updateEquipmentBanner = (offers) => {
+    if (!equipmentBanner) return;
+    const percentages = new Set(offers.map((card) => String(card.promocion.porcentaje)));
+    equipmentBanner.hidden = percentages.size === 0;
+    availableSlides = slides.map((slide) => slide.dataset.equipmentSlide)
+      .filter((value) => value === '0' || percentages.has(value));
+    equipmentBanner.querySelectorAll('[data-equipment-ticket]').forEach((ticket) => {
+      ticket.hidden = !percentages.has(ticket.dataset.equipmentTicket);
+    });
+    dots.forEach((dot) => { dot.hidden = !availableSlides.includes(dot.dataset.equipmentDot); });
+    if (controls) controls.hidden = availableSlides.length < 2;
+    showSlide(availableSlides.includes(selectedSlide) ? selectedSlide : '0');
+  };
+
+  controls?.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { equipmentDot, equipmentStep } = button.dataset;
+    if (equipmentDot !== undefined) {
+      showSlide(equipmentDot);
+    } else if (equipmentStep) {
+      const index = availableSlides.indexOf(selectedSlide);
+      const next = (index + Number(equipmentStep) + availableSlides.length) % availableSlides.length;
+      showSlide(availableSlides[next]);
+    }
+  });
+
+  function render(resetPage = true, preserveGrid = false, pushHistory = false) {
     clearTimeout(promotionTimer);
     const now = Date.now();
     const offers = cards.filter((card) => activePromotion(card, now));
-    if (promotions && promotionTrack) {
-      promotions.hidden = offers.length === 0;
-      promotionTrack.replaceChildren(...offers.map(createCard));
-    }
+    updateEquipmentBanner(offers);
     const deadlines = offers.map((card) => card.promocion.validUntil * 1000);
     if (deadlines.length) {
       promotionTimer = setTimeout(() => render(false), Math.max(0, Math.min(...deadlines) - now));
     }
-    const matchingCards = cards.filter((card) => cardMatches(card, values(), now));
+    const filters = values();
+    const promoted = filters.promotion === '1';
+    const matchingCards = cards.filter((card) => cardMatches(card, filters, now));
 
     if (resetPage) {
       currentPage = 1;
@@ -367,12 +433,32 @@
       statusCount.textContent = `${matchingCards.length} ${label}`;
     }
 
+    if (equipmentViews && equipmentCount) {
+      equipmentViews.hidden = !offers.length && !promoted;
+      const count = matchingCards.length;
+      const singular = batteryCatalog ? 'batería' : 'equipo';
+      const noun = count === 1 ? singular : resultLabel;
+      const suffix = promoted ? 'en promoción' : (count === 1 ? 'disponible' : 'disponibles');
+      equipmentCount.textContent = count + ' ' + noun + ' ' + suffix;
+      equipmentViewLinks.forEach((link) => {
+        if (!equipmentViews.contains(link)) return;
+        if (link.dataset.equipmentView === filters.promotion) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+        if (link.dataset.equipmentView === '1') link.hidden = !offers.length;
+      });
+    }
+
     if (emptyMessage) {
+      if (equipmentViews) {
+        emptyMessage.textContent = promoted
+          ? 'No encontramos ' + (batteryCatalog ? 'baterías' : 'montacargas') + ' en promoción con estos filtros.'
+          : 'No encontramos resultados con estos filtros.';
+      }
       emptyMessage.hidden = matchingCards.length !== 0;
     }
 
     renderPagination(matchingCards.length ? totalPages : 0);
-    syncUrl();
+    syncUrl(pushHistory);
   }
 
   form.addEventListener('change', () => {
@@ -388,6 +474,7 @@
   clearLink?.addEventListener('click', (event) => {
     event.preventDefault();
     form.reset();
+    if (promotionFilter) promotionFilter.value = '';
     clearPreservedFilters(form);
     updateSubcategoryOptions();
     render(true);
@@ -399,10 +486,18 @@
     render(true);
   });
 
-  promotions?.querySelector('[data-api-promotions-filter]')?.addEventListener('click', () => {
-    if (promotionFilter) promotionFilter.value = '1';
-    render(true);
-    grid.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  equipmentViewLinks.forEach((link) => {
+    link.addEventListener('click', (event) => {
+      if (!promotionFilter || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      promotionFilter.value = link.dataset.equipmentView;
+      render(true, false, true);
+      if (equipmentBanner?.contains(link) || equipmentViews?.hidden) {
+        const focusTarget = equipmentViews?.hidden ? results : equipmentCount;
+        focusTarget?.focus({ preventScroll: true });
+        results.scrollIntoView({ block: 'start' });
+      }
+    });
   });
   window.addEventListener('pageshow', () => render(false));
   document.addEventListener('visibilitychange', () => {

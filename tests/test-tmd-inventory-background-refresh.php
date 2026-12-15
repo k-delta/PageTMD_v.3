@@ -256,6 +256,10 @@ function add_action($hook, $callback, $priority = 10, $accepted_args = 1) {
 }
 
 function add_filter() {}
+
+function is_page($page) {
+    return in_array($GLOBALS['tmd_test_page_id'] ?? 49, (array) $page, true);
+}
 function add_shortcode() {}
 function remove_shortcode() {}
 function wp_unslash($value) { return $value; }
@@ -427,7 +431,7 @@ tmd_inventory_test_assert(
         && ! str_contains($equipment_filters, '2 ton ('),
     'Capacidad debe mostrar toneladas disponibles sin conteos.'
 );
-tmd_inventory_test_assert(5 === substr_count($equipment_filters, '<select name="'), 'Equipos debe conservar exactamente sus cinco selectores visibles.');
+tmd_inventory_test_assert(4 === substr_count($equipment_filters, '<select name="') && str_contains($equipment_filters, '<input type="hidden" name="api_promocion"'), 'Equipos conserva sus filtros técnicos y usa el control de promoción del listado.');
 
 $capacity_items = [];
 foreach ([2, 2.0, 1.5, 10, 0, 'inválida', null] as $index => $capacity) {
@@ -469,10 +473,11 @@ tmd_inventory_test_assert(
         && ! str_contains($energy_filters, '<span>Marca</span>'),
     'Energía debe mostrar Voltaje, Capacidad y Condición sin el filtro Marca.'
 );
-tmd_inventory_test_assert(4 === substr_count($energy_filters, '<select name="'), 'Energía debe renderizar exactamente sus cuatro selectores aprobados.');
+tmd_inventory_test_assert(3 === substr_count($energy_filters, '<select name="'), 'Energía debe mostrar tres selectores técnicos y controlar promociones desde el catálogo.');
 preg_match_all('/<select name="([^"]+)"/', $energy_filters, $energy_filter_names);
 tmd_inventory_test_assert(
-    ['api_voltaje', 'api_capacidad', 'api_condicion', 'api_promocion'] === ($energy_filter_names[1] ?? []),
+    ['api_voltaje', 'api_capacidad', 'api_condicion'] === ($energy_filter_names[1] ?? [])
+        && str_contains($energy_filters, '<input type="hidden" name="api_promocion"'),
     'Energía debe conservar el orden Voltaje, Capacidad y Condición.'
 );
 tmd_inventory_test_assert(
@@ -686,11 +691,36 @@ tmd_inventory_test_assert(20 === $cards[0]['promocion']['porcentaje'], 'Fresh fa
 tmd_inventory_test_assert($now + 600 === $cards[0]['promocion']['validUntil'], 'Expiry is an exclusive bound.');
 $_GET['api_promocion'] = '1';
 tmd_inventory_test_assert(1 === count(tmd_inventory_api_filter_items($cards, 'montacargas')), 'Promotion filter composes with ordinary filters.');
-tmd_inventory_test_assert(str_contains(tmd_inventory_api_grid('montacargas', 12), '20% OFF'), 'SSR promotion badge is visible.');
+$promoted_grid = tmd_inventory_api_grid('montacargas', 12);
+$heading = '<div class="tmd-catalog-heading-row"><h2>Equipos disponibles</h2></div>';
+$heading_block = ['blockName' => 'core/group', 'attrs' => ['className' => 'tmd-catalog-heading-row']];
+$promoted_heading = tmd_inventory_api_catalog_heading_banner($heading, $heading_block);
+tmd_inventory_test_assert(str_contains($promoted_grid, 'tmd-api-promotion--photo') && str_contains($promoted_grid, '20% OFF'), 'SSR renders the equipment discount over its photo.');
+tmd_inventory_test_assert(! str_contains($promoted_grid, 'data-api-promotion-track') && str_contains($promoted_grid, '1 equipo en promoción'), 'Equipment promotions use the main grid and its result count.');
+tmd_inventory_test_assert(str_starts_with(ltrim($promoted_heading), '<section') && str_ends_with($promoted_heading, $heading), 'The sale campaign precedes the catalog heading.');
+tmd_inventory_test_assert(str_contains($promoted_heading, 'api_promocion=1#tmd-api-results') && ! str_contains($promoted_heading, '<img'), 'The campaign links to the filter without relying on an equipment photo.');
 tmd_inventory_test_assert(str_contains(tmd_inventory_api_grid('montacargas', 12), 'data-api-promotion-until'), 'SSR carries expiry for client-side suppression.');
+$GLOBALS['tmd_test_page_id'] = 63;
+$battery_offer = tmd_inventory_test_item('promoted-battery', 'bateria');
+$battery_offer['promocion'] = ['porcentaje' => 15, 'fechaFin' => null];
+$promo_payload['items'][] = $battery_offer;
+$tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY] = $promo_payload;
+delete_transient(TMD_INVENTORY_API_CACHE_KEY);
+$_GET = ['api_voltaje' => '48 V', 'api_promocion' => '1'];
+$battery_heading = '<div class="tmde-heading-row"><h2>Baterías disponibles</h2></div>';
+$battery_block = ['blockName' => 'core/group', 'attrs' => ['className' => 'tmde-heading-row']];
+$battery_banner = tmd_inventory_api_catalog_heading_banner($battery_heading, $battery_block);
+$battery_grid = tmd_inventory_api_grid('bateria', 12);
+tmd_inventory_test_assert(str_contains($battery_banner, 'Oportunidades <mark>en baterías') && str_ends_with($battery_banner, $battery_heading), 'La campaña de baterías precede al título de Energía.');
+tmd_inventory_test_assert(str_contains($battery_banner, '/energia/?api_voltaje=48+V') && str_contains($battery_banner, 'api_promocion=1#tmd-api-results'), 'El enlace de baterías conserva el filtro de voltaje en el servidor.');
+tmd_inventory_test_assert(str_contains($battery_grid, 'Todas las baterías') && str_contains($battery_grid, '1 batería en promoción'), 'La barra de Energía muestra su filtro y conteo.');
+tmd_inventory_test_assert(str_contains($battery_grid, '48 V · 625 Ah') && str_contains($battery_grid, 'tmd-api-promotion--photo') && str_contains($battery_grid, '15% OFF'), 'La tarjeta de batería muestra datos eléctricos y su propio descuento.');
+tmd_inventory_test_assert(! str_contains($battery_grid, 'data-api-promotion-track') && substr_count($battery_grid, '<article class="') === 1, 'Las promociones de baterías utilizan una sola cuadrícula.');
+unset($GLOBALS['tmd_test_page_id']);
 $tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY]['generatedAt'] = gmdate('Y-m-d\TH:i:s\Z', $now - 1800);
 delete_transient(TMD_INVENTORY_API_CACHE_KEY);
 tmd_inventory_test_assert(! isset(tmd_inventory_api_items_by_type('montacargas')[0]['promocion']), 'Stale source suppresses promotions even after fallback reads.');
+tmd_inventory_test_assert($heading === tmd_inventory_api_catalog_heading_banner($heading, $heading_block), 'Stale promotions leave the equipment heading alone.');
 $tmd_test_remote_response = ['response' => ['code' => 200], 'body' => json_encode(['ok' => true, 'items' => [], 'generatedAt' => gmdate('Y-m-d\TH:i:s\Z', $now)])];
 tmd_inventory_test_assert(tmd_inventory_api_refresh(), 'An authoritative empty catalog replaces fallback.');
 tmd_inventory_test_assert([] === tmd_inventory_api_payload()['items'], 'No stale items after an empty response.');

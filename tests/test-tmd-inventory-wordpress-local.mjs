@@ -97,7 +97,9 @@ try {
     assert.match(response.headers()['cache-control'] ?? '', /no-store/);
     await expect(ssrPage.locator('.tmd-api-grid article')).toHaveCount(1);
     await expect(ssrPage.locator('.tmd-api-grid .tmd-api-promotion')).toHaveText('PROMOCIÓN 20% OFF');
-    await expect(ssrPage.locator('[data-api-promotion-track] article')).toHaveCount(2);
+    await expect(ssrPage.locator('[data-equipment-promo]')).toBeVisible();
+    await expect(ssrPage.locator('[data-equipment-slide="0"] [data-equipment-ticket]')).toHaveCount(2);
+    await expect(ssrPage.locator('[data-api-promotion-track]')).toHaveCount(0);
     await ssr.close();
     console.log('OK: PHP SSR filters, badges and no-store');
     for (const width of [1440, 390]) {
@@ -111,10 +113,16 @@ try {
         await expect(page.getByRole('button', {name: 'Página siguiente'})).toBeEnabled();
         await page.getByRole('button', {name: 'Página siguiente'}).click();
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(2);
-        const cta = page.getByRole('button', {name: 'Ver todas las promociones'});
+        const carousel = page.locator('[data-equipment-promo]');
+        await carousel.getByRole('button', {name: 'Promoción siguiente'}).click();
+        await expect(carousel.locator('[data-equipment-slide="35"]')).toBeVisible();
+        await carousel.getByRole('button', {name: 'Promoción anterior'}).click();
+        await expect(carousel.locator('[data-equipment-slide="0"]')).toBeVisible();
+        const cta = carousel.getByRole('link', {name: 'Ver equipos en promoción'});
         await cta.focus();
         await cta.press('Enter');
         await expect(page.locator('[name="api_promocion"]')).toHaveValue('1');
+        await expect(page.locator('[data-equipment-count]')).toHaveText('2 equipos en promoción');
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(2);
         await page.locator('[name="api_marca"]').selectOption('CROWN');
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(1);
@@ -132,11 +140,13 @@ try {
         await page.goto(url + '/energia/');
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(2);
         await page.locator('[name="api_voltaje"]').selectOption('48 V');
-        await page.locator('[name="api_promocion"]').selectOption('1');
+        await page.getByRole('link', {name: 'Ver baterías en promoción'}).click();
+        await expect(page.locator('[data-equipment-count]')).toHaveText('1 batería en promoción');
+        await expect(page.locator('.tmd-api-card-summary')).toHaveText('48 V · 625 Ah');
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(1);
         await expect(page.locator('.tmd-api-grid .tmd-api-promotion')).toHaveText('PROMOCIÓN 15% OFF');
         await page.clock.fastForward(31 * 60_000);
-        await expect(page.locator('[data-api-promotions]')).toBeHidden();
+        await expect(page.locator('[data-equipment-promo]')).toBeHidden();
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(0);
         await expect(page.locator('[data-tmd-api-empty]')).toBeVisible();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
@@ -155,7 +165,7 @@ try {
     const page = await ctx.newPage();
     await page.goto(url + '/equipos/');
     await expect(page.locator('.tmd-api-grid article')).toHaveCount(12);
-    await expect(page.locator('[data-api-promotions]')).toBeHidden();
+    await expect(page.locator('[data-equipment-promo]')).toHaveCount(0);
     await expect(page.locator('.tmd-api-promotion')).toHaveCount(0);
     await ctx.close();
     console.log('OK: known invalidation suppresses stale promotions despite source outage');
@@ -179,7 +189,7 @@ try {
     const finalPage = await finalContext.newPage();
     await finalPage.goto(url + '/energia/');
     await expect(finalPage.locator('.tmd-api-grid article')).toHaveCount(0);
-    await expect(finalPage.locator('[data-api-promotions]')).toBeHidden();
+    await expect(finalPage.locator('[data-equipment-promo]')).toHaveCount(0);
     await finalContext.close();
     console.log('OK: reconciliation, out-of-order replay and authoritative empty catalog');
 } finally {

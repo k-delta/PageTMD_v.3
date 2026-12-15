@@ -97,7 +97,7 @@ wp_install('Synthetic TMD catalog', 'fixture-admin', 'fixture@example.test', fal
 switch_theme('tmd-acceptance');
 update_option('blog_public', 0);
 update_option('permalink_structure', '/%postname%/');
-foreach ([49 => ['equipos', '[tmd_equipment_filters][tmd_equipment_grid]'], 63 => ['energia', '[tmd_energy_filters][tmd_energy_grid]']] as $id => $page) {
+foreach ([49 => ['equipos', '<!-- wp:group {"className":"tmd-catalog-heading-row"} --><div class="wp-block-group tmd-catalog-heading-row"><h2>Equipos disponibles</h2></div><!-- /wp:group -->[tmd_equipment_filters][tmd_equipment_grid]'], 63 => ['energia', '<!-- wp:group {"className":"tmde-heading-row"} --><div class="wp-block-group tmde-heading-row"><h2>Baterías disponibles</h2></div><!-- /wp:group -->[tmd_energy_filters][tmd_energy_grid]']] as $id => $page) {
     $actual = wp_insert_post(['import_id'=>$id, 'post_title'=>$page[0], 'post_name'=>$page[0], 'post_status'=>'publish', 'post_type'=>'page', 'post_content'=>$page[1]], true);
     if ($actual !== $id) throw new RuntimeException('Fixture page not installed');
 }
