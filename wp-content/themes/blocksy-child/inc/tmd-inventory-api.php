@@ -1026,8 +1026,11 @@ function tmd_inventory_api_detail($item, $type) {
 
 function tmd_inventory_api_grid($type, $per_page) {
     $all_items = tmd_inventory_api_items_by_type($type);
+    $catalog_results_attributes = is_page([49, 63])
+        ? ' id="tmd-api-results" tabindex="-1" role="region" aria-label="Resultados del catálogo"'
+        : '';
     if (! $all_items && ! tmd_inventory_api_has_snapshot(tmd_inventory_api_payload())) {
-        return '<div class="tmd-api-message">No fue posible cargar inventario. El catálogo reintentará automáticamente.</div>';
+        return '<div class="tmd-api-results"' . $catalog_results_attributes . '><div class="tmd-api-message">No fue posible cargar inventario. El catálogo reintentará automáticamente.</div></div>';
     }
 
     $detail_id = tmd_inventory_api_request_value('ficha');
@@ -1048,7 +1051,7 @@ function tmd_inventory_api_grid($type, $per_page) {
     }, $all_items);
 
     ob_start();
-    echo '<div class="tmd-api-results" data-tmd-api-results data-api-type="' . esc_attr($type) . '" data-api-per-page="' . esc_attr((string) $per_page) . '" data-api-label="' . esc_attr($label) . '">';
+    echo '<div class="tmd-api-results"' . $catalog_results_attributes . ' data-tmd-api-results data-api-type="' . esc_attr($type) . '" data-api-per-page="' . esc_attr((string) $per_page) . '" data-api-label="' . esc_attr($label) . '">';
     $offers = array_values(array_filter($public_items, 'tmd_inventory_api_active_promotion'));
     echo '<section class="tmd-api-promotions" data-api-promotions' . ($offers ? '' : ' hidden') . ' aria-label="Promociones de venta">';
     echo '<h2>Oportunidades en promoción</h2><div class="tmd-api-promotion-track" data-api-promotion-track tabindex="0" aria-label="Deslice para ver más promociones">';
@@ -1075,6 +1078,84 @@ function tmd_inventory_api_grid($type, $per_page) {
     echo '</div>';
     return ob_get_clean();
 }
+
+function tmd_inventory_api_catalog_header_banner_markup($type) {
+    $copy = [
+        'montacargas' => [
+            'heading' => 'Explora los montacargas disponibles',
+            'description' => 'Revisa sus características técnicas y solicita una cotización desde cada ficha.',
+            'cta' => 'Ver equipos',
+            'id' => 'equipment',
+        ],
+        'bateria' => [
+            'heading' => 'Explora las baterías disponibles',
+            'description' => 'Consulta voltaje, capacidad y condición antes de solicitar una cotización.',
+            'cta' => 'Ver baterías',
+            'id' => 'battery',
+        ],
+    ];
+
+    if (! isset($copy[$type])) {
+        return '';
+    }
+
+    $image_url = '';
+    foreach (tmd_inventory_api_items_by_type($type) as $item) {
+        $media = is_array($item['media'] ?? null) ? $item['media'] : [];
+        $image = $media['imagenPrincipal'] ?? '';
+        if (is_string($image) && $image !== '') {
+            $image_url = esc_url($image);
+            if ($image_url !== '') {
+                break;
+            }
+        }
+    }
+
+    $variant = $copy[$type]['id'];
+    $banner_classes = 'tmd-catalog-banner tmd-catalog-banner--' . $variant;
+    if ($image_url === '') {
+        $banner_classes .= ' tmd-catalog-banner--no-image';
+    }
+
+    ob_start();
+    ?>
+    <section class="<?php echo esc_attr($banner_classes); ?>" aria-labelledby="tmd-catalog-banner-title-<?php echo esc_attr($variant); ?>">
+      <div class="tmd-catalog-banner__content">
+        <h3 id="tmd-catalog-banner-title-<?php echo esc_attr($variant); ?>"><?php echo esc_html($copy[$type]['heading']); ?></h3>
+        <p><?php echo esc_html($copy[$type]['description']); ?></p>
+        <a class="tmd-catalog-banner__link" href="#tmd-api-results"><?php echo esc_html($copy[$type]['cta']); ?></a>
+      </div>
+      <?php if ($image_url !== '') : ?>
+        <div class="tmd-catalog-banner__visual" aria-hidden="true">
+          <img src="<?php echo esc_url($image_url); ?>" alt="" decoding="async">
+        </div>
+      <?php endif; ?>
+    </section>
+    <?php
+    return ob_get_clean();
+}
+
+function tmd_inventory_api_catalog_heading_banner($block_content, $block) {
+    if (! is_array($block) || ! is_page([49, 63]) || tmd_inventory_api_request_value('ficha') !== '') {
+        return $block_content;
+    }
+
+    $type = is_page(49) ? 'montacargas' : 'bateria';
+    $heading_group = $type === 'montacargas' ? 'tmd-catalog-heading-row' : 'tmde-heading-row';
+    $block_classes = preg_split('/\s+/', trim((string) ($block['attrs']['className'] ?? '')));
+    if (($block['blockName'] ?? '') !== 'core/group' || ! in_array($heading_group, $block_classes, true)) {
+        return $block_content;
+    }
+
+    $closing_tag_position = strrpos($block_content, '</div>');
+    if ($closing_tag_position === false) {
+        return $block_content;
+    }
+
+    $banner = tmd_inventory_api_catalog_header_banner_markup($type);
+    return substr($block_content, 0, $closing_tag_position) . $banner . substr($block_content, $closing_tag_position);
+}
+add_filter('render_block_core/group', 'tmd_inventory_api_catalog_heading_banner', 20, 2);
 
 add_action('init', function () {
     remove_shortcode('tmd_equipment_grid');
