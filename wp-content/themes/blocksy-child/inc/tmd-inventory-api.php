@@ -1139,6 +1139,7 @@ function tmd_inventory_api_promotion_banner($type) {
     $product = $battery ? 'baterías de tracción' : 'montacargas usados';
     $description = $battery ? 'Baterías de tracción seleccionadas para venta.' : 'Montacargas usados seleccionados para venta.';
     $action = $battery ? 'Ver baterías en promoción' : 'Ver equipos en promoción';
+    $illustrated_count = $battery ? 2 : 3;
     $percentages = [];
     foreach (tmd_inventory_api_items_by_type($type) as $item) {
         $offer = tmd_inventory_api_active_promotion($item);
@@ -1151,7 +1152,7 @@ function tmd_inventory_api_promotion_banner($type) {
     }
 
     rsort($percentages, SORT_NUMERIC);
-    $percentages = array_slice($percentages, 0, $battery ? 2 : 3);
+    $percentages = array_slice($percentages, 0, $illustrated_count);
     $featured = count($percentages) > 1 ? array_slice($percentages, 0, $battery ? 1 : 2) : [];
     $cta = tmd_inventory_api_promotion_view_url($type, true);
     ob_start();
@@ -1163,17 +1164,18 @@ function tmd_inventory_api_promotion_banner($type) {
             <h3><?php if ($percentage) : ?><?php echo esc_html((string) $percentage); ?>% de descuento en <mark><?php echo esc_html($product); ?></mark>
               <?php else : ?>Oportunidades <mark><?php echo esc_html($title_end); ?></mark><?php endif; ?></h3>
             <p><?php echo esc_html($description); ?></p>
+            <a class="tmd-equipment-promo__cta" href="<?php echo esc_url($cta); ?>" data-equipment-view="1">
+              <?php echo esc_html($action); ?> <span aria-hidden="true">→</span>
+            </a>
           </div>
-          <div class="tmd-equipment-promo__tickets" aria-label="Descuentos disponibles">
+          <?php $artwork = ! $percentage && count($percentages) === $illustrated_count; ?>
+          <div class="tmd-equipment-promo__tickets<?php echo $artwork ? ' tmd-equipment-promo__tickets--artwork' : ''; ?>" aria-label="Descuentos disponibles">
             <?php foreach ($percentage ? [$percentage] : $percentages as $ticket) : ?>
               <span class="tmd-equipment-promo__ticket" data-equipment-ticket="<?php echo esc_attr((string) $ticket); ?>">
                 <strong><?php echo esc_html((string) $ticket); ?>%</strong><span>OFF</span>
               </span>
             <?php endforeach; ?>
           </div>
-          <a class="tmd-equipment-promo__cta" href="<?php echo esc_url($cta); ?>" data-equipment-view="1">
-            <?php echo esc_html($action); ?> <span aria-hidden="true">→</span>
-          </a>
         </div>
       <?php endforeach; ?>
       <?php if ($featured) : ?>
@@ -1192,13 +1194,21 @@ function tmd_inventory_api_promotion_banner($type) {
     return ob_get_clean();
 }
 
-function tmd_inventory_api_catalog_header_banner_markup($type) {
+function tmd_inventory_api_catalog_header_banner_markup($type, $hidden) {
     $copy = [
+        'montacargas' => [
+            'heading' => 'Explora los montacargas disponibles',
+            'description' => 'Revisa sus características técnicas y solicita una cotización desde cada ficha.',
+            'cta' => 'Ver equipos',
+            'id' => 'equipment',
+            'image' => 'montacargas-cabecera.webp',
+        ],
         'bateria' => [
             'heading' => 'Explora las baterías disponibles',
             'description' => 'Consulta voltaje, capacidad y condición antes de solicitar una cotización.',
             'cta' => 'Ver baterías',
             'id' => 'battery',
+            'image' => 'bateria-cabecera.webp',
         ],
     ];
 
@@ -1206,37 +1216,20 @@ function tmd_inventory_api_catalog_header_banner_markup($type) {
         return '';
     }
 
-    $image_url = '';
-    foreach (tmd_inventory_api_items_by_type($type) as $item) {
-        $media = is_array($item['media'] ?? null) ? $item['media'] : [];
-        $image = $media['imagenPrincipal'] ?? '';
-        if (is_string($image) && $image !== '') {
-            $image_url = esc_url($image);
-            if ($image_url !== '') {
-                break;
-            }
-        }
-    }
-
     $variant = $copy[$type]['id'];
-    $banner_classes = 'tmd-catalog-banner tmd-catalog-banner--' . $variant;
-    if ($image_url === '') {
-        $banner_classes .= ' tmd-catalog-banner--no-image';
-    }
+    $image_url = get_stylesheet_directory_uri() . '/assets/images/catalog-headers/' . $copy[$type]['image'];
 
     ob_start();
     ?>
-    <section class="<?php echo esc_attr($banner_classes); ?>" aria-labelledby="tmd-catalog-banner-title-<?php echo esc_attr($variant); ?>">
+    <section class="tmd-catalog-banner" data-catalog-general-banner="<?php echo esc_attr($variant); ?>" aria-labelledby="tmd-catalog-banner-title-<?php echo esc_attr($variant); ?>"<?php echo $hidden ? ' hidden' : ''; ?>>
       <div class="tmd-catalog-banner__content">
         <h3 id="tmd-catalog-banner-title-<?php echo esc_attr($variant); ?>"><?php echo esc_html($copy[$type]['heading']); ?></h3>
         <p><?php echo esc_html($copy[$type]['description']); ?></p>
         <a class="tmd-catalog-banner__link" href="#tmd-api-results"><?php echo esc_html($copy[$type]['cta']); ?></a>
       </div>
-      <?php if ($image_url !== '') : ?>
-        <div class="tmd-catalog-banner__visual" aria-hidden="true">
-          <img src="<?php echo esc_url($image_url); ?>" alt="" decoding="async">
-        </div>
-      <?php endif; ?>
+      <div class="tmd-catalog-banner__visual" aria-hidden="true">
+        <img src="<?php echo esc_url($image_url); ?>" alt="" decoding="async"<?php echo $hidden ? ' loading="lazy"' : ''; ?>>
+      </div>
     </section>
     <?php
     return ob_get_clean();
@@ -1254,18 +1247,9 @@ function tmd_inventory_api_catalog_heading_banner($block_content, $block) {
         return $block_content;
     }
 
-    $closing_tag_position = strrpos($block_content, '</div>');
-    if ($closing_tag_position === false) {
-        return $block_content;
-    }
-
     $promotion = tmd_inventory_api_promotion_banner($type);
-    if ($promotion !== '' || $type === 'montacargas') {
-        return $promotion . $block_content;
-    }
-
-    $banner = tmd_inventory_api_catalog_header_banner_markup($type);
-    return substr($block_content, 0, $closing_tag_position) . $banner . substr($block_content, $closing_tag_position);
+    $general_banner = tmd_inventory_api_catalog_header_banner_markup($type, $promotion !== '');
+    return $promotion . $general_banner . $block_content;
 }
 add_filter('render_block_core/group', 'tmd_inventory_api_catalog_heading_banner', 20, 2);
 

@@ -675,3 +675,125 @@ body.page-id-63 .tmde-heading-row h2 {
   .tmd-equipment-promo--battery .tmd-equipment-promo__ticket { width: 142px; }
   .tmd-equipment-promo--battery .tmd-equipment-promo__cta { max-width: none; }
 }
+
+/* Catalog campaign artwork. Discount amounts remain live text. */
+.tmd-catalog-banner[hidden] { display: none; }
+
+.tmd-catalog-banner,
+.tmd-equipment-promo {
+  background-image: url("../images/catalog-headers/montacargas-fondo.webp");
+  background-position: center;
+  background-size: cover;
+}
+
+.tmd-catalog-banner[data-catalog-general-banner="battery"],
+.tmd-equipment-promo--battery {
+  background-image: url("../images/catalog-headers/bateria-fondo.webp");
+}
+
+.tmd-equipment-promo::before { content: none; }
+
+.tmd-equipment-promo__slide {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  padding-block: 18px 30px;
+}
+
+.tmd-equipment-promo__copy { min-width: 0; }
+.tmd-equipment-promo__copy p { margin-top: 9px; }
+
+.tmd-equipment-promo__copy .tmd-equipment-promo__cta {
+  min-height: 44px;
+  max-width: 100%;
+  width: fit-content;
+  margin-top: 13px;
+  padding: 7px 18px;
+  background: #ffcc27;
+  color: #162544;
+}
+
+.tmd-equipment-promo__copy .tmd-equipment-promo__cta:hover { background: #eeb510; }
+.tmd-equipment-promo__copy .tmd-equipment-promo__cta span { color: inherit; }
+
+.tmd-equipment-promo__slide .tmd-equipment-promo__tickets {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 356px);
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  background: url("../images/catalog-headers/montacargas-tickets.webp") center / contain no-repeat;
+}
+
+.tmd-equipment-promo--battery .tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) {
+  background-image: url("../images/catalog-headers/bateria-tickets.webp");
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket {
+  position: absolute;
+  inset: auto;
+  top: 57%;
+  left: 23%;
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  mask-image: none;
+  transform: translate(-50%, -50%) rotate(-13deg);
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket:nth-child(2) {
+  left: 49%;
+  transform: translate(-50%, -50%);
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket:nth-child(3) {
+  left: 77%;
+  transform: translate(-50%, -50%) rotate(13deg);
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket strong {
+  width: auto;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  font-size: clamp(19px, 3.7cqi, 34px);
+  line-height: 1;
+}
+
+.tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket > span {
+  margin: 2px 0 0;
+  color: #ffe05c;
+  font-size: clamp(11px, 1.65cqi, 16px);
+}
+
+.tmd-equipment-promo--battery .tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket {
+  top: 28%;
+  left: 65%;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  transform: translate(-50%, -50%) rotate(-8deg);
+}
+
+.tmd-equipment-promo--battery .tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) > .tmd-equipment-promo__ticket:nth-child(2) {
+  top: 74%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+}
+
+@container (max-width: 480px) {
+  .tmd-equipment-promo__slide { grid-template-columns: minmax(0, 1fr); padding-bottom: 42px; }
+  .tmd-equipment-promo__slide .tmd-equipment-promo__tickets { grid-column: auto; grid-row: auto; }
+  .tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) { width: min(100%, 236px); }
+}

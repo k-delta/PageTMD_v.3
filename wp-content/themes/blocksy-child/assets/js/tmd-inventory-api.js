@@ -129,6 +129,7 @@
   const emptyMessage = results.querySelector('[data-tmd-api-empty]');
   const pagination = results.querySelector('[data-tmd-api-pagination]');
   const equipmentBanner = document.querySelector('[data-equipment-promo]');
+  const generalBanner = document.querySelector('[data-catalog-general-banner]');
   const equipmentViews = results.querySelector('[data-equipment-views]');
   const equipmentCount = equipmentViews?.querySelector('[data-equipment-count]');
   const equipmentViewLinks = document.querySelectorAll('[data-equipment-view]');
@@ -379,6 +380,7 @@
     if (!equipmentBanner) return;
     const percentages = new Set(offers.map((card) => String(card.promocion.porcentaje)));
     equipmentBanner.hidden = percentages.size === 0;
+    if (generalBanner) generalBanner.hidden = !equipmentBanner.hidden;
     availableSlides = slides.map((slide) => slide.dataset.equipmentSlide)
       .filter((value) => value === '0' || percentages.has(value));
     equipmentBanner.querySelectorAll('[data-equipment-ticket]').forEach((ticket) => {
