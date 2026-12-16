@@ -699,7 +699,7 @@ $promoted_heading = tmd_inventory_api_catalog_heading_banner($heading, $heading_
 tmd_inventory_test_assert(str_contains($promoted_grid, 'tmd-api-promotion--photo') && str_contains($promoted_grid, '20% OFF'), 'SSR renders the equipment discount over its photo.');
 tmd_inventory_test_assert(! str_contains($promoted_grid, 'data-api-promotion-track') && str_contains($promoted_grid, '1 equipo en promoción'), 'Equipment promotions use the main grid and its result count.');
 tmd_inventory_test_assert(str_starts_with(ltrim($promoted_heading), '<section') && str_ends_with($promoted_heading, $heading), 'The sale campaign precedes the catalog heading.');
-tmd_inventory_test_assert(str_contains($promoted_heading, 'api_promocion=1#tmd-api-results') && str_contains($promoted_heading, 'montacargas-cabecera.webp'), 'The campaign links to the filter and includes a local fallback photo.');
+tmd_inventory_test_assert(str_contains($promoted_heading, 'api_promocion=1#tmd-api-results') && str_contains($promoted_heading, 'data-equipment-ticket="20"'), 'The campaign links to the filter and renders the approved rate.');
 tmd_inventory_test_assert(str_contains(tmd_inventory_api_grid('montacargas', 12), 'data-api-promotion-until'), 'SSR carries expiry for client-side suppression.');
 $GLOBALS['tmd_test_page_id'] = 63;
 $battery_offer = tmd_inventory_test_item('promoted-battery', 'bateria');
@@ -721,8 +721,19 @@ unset($GLOBALS['tmd_test_page_id']);
 $tmd_test_options[TMD_INVENTORY_API_FALLBACK_KEY]['generatedAt'] = gmdate('Y-m-d\TH:i:s\Z', $now - 1800);
 delete_transient(TMD_INVENTORY_API_CACHE_KEY);
 tmd_inventory_test_assert(! isset(tmd_inventory_api_items_by_type('montacargas')[0]['promocion']), 'Stale source suppresses promotions even after fallback reads.');
-tmd_inventory_test_assert(str_contains(tmd_inventory_api_catalog_heading_banner($heading, $heading_block), 'montacargas-cabecera.webp')
-    && ! str_contains(tmd_inventory_api_catalog_heading_banner($heading, $heading_block), 'data-equipment-promo'), 'Stale promotions show only the general header.');
+$stale_banner = tmd_inventory_api_catalog_heading_banner($heading, $heading_block);
+tmd_inventory_test_assert(
+    str_contains($stale_banner, 'data-equipment-promo-preview aria-hidden="true"></div>')
+        && str_contains($stale_banner, 'api_promocion=1#tmd-api-results')
+        && ! str_contains($stale_banner, 'data-equipment-ticket='),
+    'El banner y su enlace siguen disponibles con arte sin cifras tras el vencimiento.'
+);
+$empty_promo_grid = tmd_inventory_api_grid('montacargas', 12);
+tmd_inventory_test_assert(
+    str_contains($empty_promo_grid, 'No encontramos montacargas en promoción con estos filtros.')
+        && ! str_contains($empty_promo_grid, '<article class='),
+    'El filtro de promociones sin ofertas deja el catálogo vacío.'
+);
 $tmd_test_remote_response = ['response' => ['code' => 200], 'body' => json_encode(['ok' => true, 'items' => [], 'generatedAt' => gmdate('Y-m-d\TH:i:s\Z', $now)])];
 tmd_inventory_test_assert(tmd_inventory_api_refresh(), 'An authoritative empty catalog replaces fallback.');
 tmd_inventory_test_assert([] === tmd_inventory_api_payload()['items'], 'No stale items after an empty response.');

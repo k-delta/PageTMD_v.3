@@ -146,7 +146,8 @@ try {
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(1);
         await expect(page.locator('.tmd-api-grid .tmd-api-promotion')).toHaveText('PROMOCIÓN 15% OFF');
         await page.clock.fastForward(31 * 60_000);
-        await expect(page.locator('[data-equipment-promo]')).toBeHidden();
+        await expect(page.locator('[data-equipment-promo]')).toBeVisible();
+        await expect(page.locator('[data-equipment-promo-preview]')).toBeVisible();
         await expect(page.locator('.tmd-api-grid article')).toHaveCount(0);
         await expect(page.locator('[data-tmd-api-empty]')).toBeVisible();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
@@ -165,7 +166,7 @@ try {
     const page = await ctx.newPage();
     await page.goto(url + '/equipos/');
     await expect(page.locator('.tmd-api-grid article')).toHaveCount(12);
-    await expect(page.locator('[data-equipment-promo]')).toHaveCount(0);
+    await expect(page.locator('[data-equipment-promo-preview]')).toBeVisible();
     await expect(page.locator('.tmd-api-promotion')).toHaveCount(0);
     await ctx.close();
     console.log('OK: known invalidation suppresses stale promotions despite source outage');
@@ -189,7 +190,7 @@ try {
     const finalPage = await finalContext.newPage();
     await finalPage.goto(url + '/energia/');
     await expect(finalPage.locator('.tmd-api-grid article')).toHaveCount(0);
-    await expect(finalPage.locator('[data-equipment-promo]')).toHaveCount(0);
+    await expect(finalPage.locator('[data-equipment-promo-preview]')).toBeVisible();
     await finalContext.close();
     console.log('OK: reconciliation, out-of-order replay and authoritative empty catalog');
 } finally {

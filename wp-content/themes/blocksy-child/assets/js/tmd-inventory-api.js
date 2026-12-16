@@ -129,7 +129,6 @@
   const emptyMessage = results.querySelector('[data-tmd-api-empty]');
   const pagination = results.querySelector('[data-tmd-api-pagination]');
   const equipmentBanner = document.querySelector('[data-equipment-promo]');
-  const generalBanner = document.querySelector('[data-catalog-general-banner]');
   const equipmentViews = results.querySelector('[data-equipment-views]');
   const equipmentCount = equipmentViews?.querySelector('[data-equipment-count]');
   const equipmentViewLinks = document.querySelectorAll('[data-equipment-view]');
@@ -379,13 +378,17 @@
   const updateEquipmentBanner = (offers) => {
     if (!equipmentBanner) return;
     const percentages = new Set(offers.map((card) => String(card.promocion.porcentaje)));
-    equipmentBanner.hidden = percentages.size === 0;
-    if (generalBanner) generalBanner.hidden = !equipmentBanner.hidden;
     availableSlides = slides.map((slide) => slide.dataset.equipmentSlide)
       .filter((value) => value === '0' || percentages.has(value));
     equipmentBanner.querySelectorAll('[data-equipment-ticket]').forEach((ticket) => {
       ticket.hidden = !percentages.has(ticket.dataset.equipmentTicket);
     });
+    const preview = equipmentBanner.querySelector('[data-equipment-promo-preview]');
+    if (preview) {
+      const liveTickets = preview.previousElementSibling;
+      preview.hidden = Boolean(liveTickets.querySelector('[data-equipment-ticket]:not([hidden])'));
+      liveTickets.hidden = !preview.hidden;
+    }
     dots.forEach((dot) => { dot.hidden = !availableSlides.includes(dot.dataset.equipmentDot); });
     if (controls) controls.hidden = availableSlides.length < 2;
     showSlide(availableSlides.includes(selectedSlide) ? selectedSlide : '0');
@@ -436,7 +439,6 @@
     }
 
     if (equipmentViews && equipmentCount) {
-      equipmentViews.hidden = !offers.length && !promoted;
       const count = matchingCards.length;
       const singular = batteryCatalog ? 'batería' : 'equipo';
       const noun = count === 1 ? singular : resultLabel;
@@ -446,7 +448,6 @@
         if (!equipmentViews.contains(link)) return;
         if (link.dataset.equipmentView === filters.promotion) link.setAttribute('aria-current', 'true');
         else link.removeAttribute('aria-current');
-        if (link.dataset.equipmentView === '1') link.hidden = !offers.length;
       });
     }
 
@@ -494,9 +495,8 @@
       event.preventDefault();
       promotionFilter.value = link.dataset.equipmentView;
       render(true, false, true);
-      if (equipmentBanner?.contains(link) || equipmentViews?.hidden) {
-        const focusTarget = equipmentViews?.hidden ? results : equipmentCount;
-        focusTarget?.focus({ preventScroll: true });
+      if (equipmentBanner?.contains(link)) {
+        (equipmentCount || results).focus({ preventScroll: true });
         results.scrollIntoView({ block: 'start' });
       }
     });
