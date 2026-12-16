@@ -797,3 +797,18 @@ body.page-id-63 .tmde-heading-row h2 {
   .tmd-equipment-promo__slide .tmd-equipment-promo__tickets { grid-column: auto; grid-row: auto; }
   .tmd-equipment-promo__tickets--artwork:not(:has(> [hidden])) { width: min(100%, 236px); }
 }
+
+.tmd-equipment-promo__example-label {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  transform: translateX(-50%);
+  color: #162544;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}

@@ -723,10 +723,13 @@ delete_transient(TMD_INVENTORY_API_CACHE_KEY);
 tmd_inventory_test_assert(! isset(tmd_inventory_api_items_by_type('montacargas')[0]['promocion']), 'Stale source suppresses promotions even after fallback reads.');
 $stale_banner = tmd_inventory_api_catalog_heading_banner($heading, $heading_block);
 tmd_inventory_test_assert(
-    str_contains($stale_banner, 'data-equipment-promo-preview aria-hidden="true"></div>')
+    str_contains($stale_banner, 'data-equipment-promo-preview>')
         && str_contains($stale_banner, 'api_promocion=1#tmd-api-results')
-        && ! str_contains($stale_banner, 'data-equipment-ticket='),
-    'El banner y su enlace siguen disponibles con arte sin cifras tras el vencimiento.'
+        && ! str_contains($stale_banner, 'data-equipment-ticket=')
+        && str_contains($stale_banner, 'Ejemplos de descuento')
+        && str_contains($stale_banner, '<strong>15%</strong>')
+        && str_contains($stale_banner, '<strong>10%</strong>'),
+    'El banner y su enlace siguen disponibles con porcentajes identificados como ejemplos tras el vencimiento.'
 );
 $empty_promo_grid = tmd_inventory_api_grid('montacargas', 12);
 tmd_inventory_test_assert(

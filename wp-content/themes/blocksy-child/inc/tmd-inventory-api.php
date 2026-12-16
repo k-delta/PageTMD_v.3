@@ -1174,7 +1174,14 @@ function tmd_inventory_api_promotion_banner($type) {
             <?php endforeach; ?>
           </div>
           <?php if (! $percentage) : ?>
-            <div class="tmd-equipment-promo__tickets tmd-equipment-promo__tickets--artwork" data-equipment-promo-preview aria-hidden="true"<?php echo $percentages ? ' hidden' : ''; ?>></div>
+            <div class="tmd-equipment-promo__tickets tmd-equipment-promo__tickets--artwork" data-equipment-promo-preview<?php echo $percentages ? ' hidden' : ''; ?>>
+              <?php foreach (array_slice([15, 10, 5], 0, $illustrated_count) as $example) : ?>
+                <span class="tmd-equipment-promo__ticket" aria-hidden="true">
+                  <strong><?php echo esc_html((string) $example); ?>%</strong><span>OFF</span>
+                </span>
+              <?php endforeach; ?>
+              <p class="tmd-equipment-promo__example-label">Ejemplos de descuento</p>
+            </div>
           <?php endif; ?>
         </div>
       <?php endforeach; ?>
