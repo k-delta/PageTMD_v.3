@@ -1180,7 +1180,6 @@ function tmd_inventory_api_promotion_banner($type) {
                   <strong><?php echo esc_html((string) $example); ?>%</strong><span>OFF</span>
                 </span>
               <?php endforeach; ?>
-              <p class="tmd-equipment-promo__example-label">Ejemplos de descuento</p>
             </div>
           <?php endif; ?>
         </div>

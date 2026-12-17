@@ -726,10 +726,10 @@ tmd_inventory_test_assert(
     str_contains($stale_banner, 'data-equipment-promo-preview>')
         && str_contains($stale_banner, 'api_promocion=1#tmd-api-results')
         && ! str_contains($stale_banner, 'data-equipment-ticket=')
-        && str_contains($stale_banner, 'Ejemplos de descuento')
+        && ! str_contains($stale_banner, 'Ejemplos de descuento')
         && str_contains($stale_banner, '<strong>15%</strong>')
         && str_contains($stale_banner, '<strong>10%</strong>'),
-    'El banner y su enlace siguen disponibles con porcentajes identificados como ejemplos tras el vencimiento.'
+    'El banner y su enlace siguen disponibles con porcentajes decorativos tras el vencimiento.'
 );
 $empty_promo_grid = tmd_inventory_api_grid('montacargas', 12);
 tmd_inventory_test_assert(
